@@ -1,0 +1,45 @@
+/* Hallmark · redesign · piste B « Vigie » (maquette validée docs/refonte/piste-b.html) · genre: modern-minimal (data)
+ * tone: tableau de bord dense et précis · anchor hue: bleu signal · fond de carte : « Sombre » (tuiles OSM + filtre)
+ * texte : IBM Plex Sans Condensed · chiffres : IBM Plex Mono
+ * Les noms de jetons d'origine (--bg, --surface, --primary…) sont conservés : seuls les valeurs changent. */
+:root {
+  color-scheme: dark;
+
+  /* Fonds et surfaces */
+  --bg: #0E1621;            /* fond de page, champs, encarts internes */
+  --surface: #142030;       /* cartes, en-tête, bandeau d'indicateurs */
+  --surface-2: #1A2A3D;     /* boutons, onglet actif, popups */
+  --border: #26384D;        /* filets */
+  --border-strong: #3A5573; /* contours de champs et de commandes */
+
+  /* Texte (contraste AA sur --bg et --surface) */
+  --text-primary: #E4ECF4;
+  --text-secondary: #9DB0C4;
+
+  /* Accent bleu signal */
+  --primary: #62B0FF;
+  --primary-hover: #8CC5FF;
+  --primary-contrast: #0B1A2B; /* texte posé sur l'accent */
+  --primary-bg: #17324F;       /* fond teinté accent (labels, halo) */
+
+  /* États métier (niveaux de menace / saturation) */
+  --success: #55D296;
+  --success-bg: #15352A;
+  --warning: #F4BE5B;
+  --warning-bg: #382D17;
+  --danger: #FF8080;
+  --danger-bg: #3A1D25;
+
+  /* Typographie & Géométrie */
+  --font-sans: 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --radius-md: 6px;
+  --radius-sm: 4px;
+  --radius-xs: 3px;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+
+  /* Carte */
+  --map-filter-dark: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+  --map-halo: rgba(14, 22, 33, .9);
+  --map-circle-dash: 4 5;
+}

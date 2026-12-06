@@ -1,0 +1,17 @@
+{
+  "830965315": {
+    "enseigne": "BIOBURGER",
+    "siteWeb": "https://www.bioburger.fr",
+    "titre": "Bioburger — La référence du burger 100% bio",
+    "description": "Burgers artisanaux 100% issus de l'agriculture biologique, frites maison et recettes végétariennes/vegan.",
+    "servicesDetectes": [
+      "100% Bio",
+      "Options Végétariennes",
+      "Click & Collect",
+      "Livraison",
+      "Frites maison"
+    ],
+    "extraitOffre": "Des burgers gourmands préparés à la commande avec des ingrédients certifiés AB, pains boulangers et viandes françaises.",
+    "pagesAnalysees": 10
+  }
+}

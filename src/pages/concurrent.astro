@@ -1,0 +1,8 @@
+---
+import Layout from '../layouts/Layout.astro';
+import ConcurrentDetail from '../components/ConcurrentDetail.jsx';
+---
+
+<Layout title="Fiche Concurrent — GéoConcurrence Pro">
+  <ConcurrentDetail client:only="react" />
+</Layout>

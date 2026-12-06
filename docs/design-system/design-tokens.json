@@ -1,0 +1,41 @@
+{
+  "colors": {
+    "bg": "#0E1621",
+    "surface": "#142030",
+    "surface2": "#1A2A3D",
+    "textPrimary": "#E4ECF4",
+    "textSecondary": "#9DB0C4",
+    "primary": "#62B0FF",
+    "primaryHover": "#8CC5FF",
+    "primaryContrast": "#0B1A2B",
+    "primaryBg": "#17324F",
+    "border": "#26384D",
+    "borderStrong": "#3A5573",
+    "success": "#55D296",
+    "successBg": "#15352A",
+    "warning": "#F4BE5B",
+    "warningBg": "#382D17",
+    "danger": "#FF8080",
+    "dangerBg": "#3A1D25"
+  },
+  "radius": {
+    "xs": "3px",
+    "sm": "4px",
+    "md": "6px"
+  },
+  "typography": {
+    "fontSans": "'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif",
+    "fontMono": "'IBM Plex Mono', ui-monospace, monospace"
+  },
+  "map": {
+    "defaultTiles": "Sombre (tuiles OpenStreetMap + filtre)",
+    "darkFilter": "invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%)"
+  },
+  "history": [
+    {
+      "date": "2026-12-05",
+      "change": "Refonte visuelle (piste B Vigie)",
+      "details": "Tableau de bord sombre et dense : fond #0E1621, accent bleu signal #62B0FF, textes en IBM Plex Sans Condensed, chiffres en IBM Plex Mono, fond de carte « Sombre » par défaut. Mêmes textes, mêmes données et mêmes écrans qu'avant ; seules les valeurs des jetons changent."
+    }
+  ]
+}

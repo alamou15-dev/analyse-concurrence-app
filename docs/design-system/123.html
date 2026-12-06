@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Design System — Analyse de la Concurrence Locale</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      /* Palette & Contrastes WCAG AA */
+      --bg: #F8FAFC;
+      --surface: #FFFFFF;
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --primary: #1D4ED8;
+      --primary-hover: #1E40AF;
+      --primary-contrast: #FFFFFF;
+      --border: #CBD5E1;
+
+      /* États métier (Saturation / Statut) */
+      --success: #15803D;
+      --success-bg: #DCFCE7;
+      --warning: #B45309;
+      --warning-bg: #FEF3C7;
+      --danger: #B91C1C;
+      --danger-bg: #FEE2E2;
+
+      /* Typographie & Échelle */
+      --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+
+      /* Géométrie & Espacements (multiples de 4px) */
+      --radius-md: 8px;
+      --radius-sm: 6px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-6: 24px;
+      --space-8: 32px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      font-size: 16px;
+      overflow-x: hidden;
+    }
+
+    body {
+      margin: 0;
+      background-color: var(--bg);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 1rem;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    /* Focus clavier visible sur tous les éléments interactifs */
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: var(--space-4);
+    }
+
+    @media (min-width: 768px) {
+      .container {
+        padding: var(--space-8) var(--space-6);
+      }
+    }
+
+    /* En-tête & Navigation sémantique */
+    .site-header {
+      background-color: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+    }
+
+    @media (min-width: 768px) {
+      .header-inner {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+      }
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .brand-subtitle {
+      margin: 4px 0 0;
+      font-size: 0.9375rem;
+      color: var(--text-secondary);
+    }
+
+    .nav-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .nav-link {
+      display: inline-block;
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg);
+      color: var(--text-primary);
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 500;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .nav-link:hover {
+      background-color: var(--surface);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    /* Sections principales */
+    main.container {
+      display: grid;
+      gap: var(--space-6);
+    }
+
+    .ds-section {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: var(--space-6);
+    }
+
+    .section-title {
+      margin: 0 0 var(--space-2);
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .section-desc {
+      margin: 0 0 var(--space-6);
+      color: var(--text-secondary);
+      font-size: 0.9375rem;
+    }
+
+    /* Palette de couleurs */
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: var(--space-4);
+    }
+
+    .swatch-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--space-3);
+      background-color: var(--surface);
+    }
+
+    .swatch-preview {
+      height: 48px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      margin-bottom: var(--space-3);
+    }
+
+    .swatch-name {
+      display: block;
+      font-weight: 600;
+      font-size: 0.9375rem;
+      color: var(--text-primary);
+    }
+
+    .mono-token {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+
+    /* Typographie & Échelle */
+    .type-stack {
+      display: grid;
+      gap: var(--space-4);
+    }
+
+    .type-row {
+      padding: var(--space-4);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg);
+    }
+
+    .type-label {
+      display: block;
+      margin-bottom: var(--space-2);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+
+    .type-h1 { margin: 0; font-size: 1.75rem; font-weight: 700; }
+    .type-h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+    .type-body { margin: 0; font-size: 1rem; color: var(--text-secondary); }
+    .type-mono { margin: 0; font-family: var(--font-mono); font-size: 0.9375rem; font-weight: 500; }
+
+    /* Boutons & États */
+    .component-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      min-height: 44px;
+      padding: var(--space-2) var(--space-4);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-size: 0.9375rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn-primary {
+      background-color: var(--primary);
+      color: var(--primary-contrast);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background-color: var(--surface);
+      color: var(--text-primary);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--bg);
+      border-color: var(--text-secondary);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Badges métier (Saturation / Statut) */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px var(--space-3);
+      border-radius: var(--radius-sm);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      border: 1px solid currentColor;
+    }
+
+    .badge-success {
+      background-color: var(--success-bg);
+      color: var(--success);
+    }
+
+    .badge-warning {
+      background-color: var(--warning-bg);
+      color: var(--warning);
+    }
+
+    .badge-danger {
+      background-color: var(--danger-bg);
+      color: var(--danger);
+    }
+
+    /* Champs de formulaire */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: var(--space-4);
+    }
+
+    @media (min-width: 768px) {
+      .form-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .field-label {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .field-control {
+      width: 100%;
+      min-height: 44px;
+      padding: var(--space-2) var(--space-3);
+      background-color: var(--surface);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-size: 1rem;
+    }
+
+    .field-control:disabled {
+      background-color: var(--bg);
+      color: var(--text-secondary);
+      cursor: not-allowed;
+    }
+
+    /* Cartes de concurrents */
+    .competitor-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: var(--space-4);
+    }
+
+    @media (min-width: 768px) {
+      .competitor-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .competitor-card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: var(--space-4);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+
+    .competitor-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: var(--space-2);
+    }
+
+    .competitor-name {
+      margin: 0;
+      font-size: 1.0625rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .competitor-address {
+      margin: 2px 0 0;
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+    }
+
+    .competitor-meta {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: var(--space-3);
+      padding: var(--space-3);
+      background-color: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .meta-label {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+
+    .meta-value {
+      font-family: var(--font-mono);
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    /* Espacements */
+    .spacing-list {
+      display: grid;
+      gap: var(--space-3);
+    }
+
+    .spacing-item {
+      display: flex;
+      align-items: center;
+      gap: var(--space-4);
+    }
+
+    .spacing-bar {
+      height: 16px;
+      background-color: var(--primary);
+      border-radius: var(--radius-sm);
+    }
+
+    .site-footer {
+      text-align: center;
+      padding: var(--space-6) var(--space-4);
+      color: var(--text-secondary);
+      font-size: 0.875rem;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <h1 class="brand-title">Design System — Concurrence Locale</h1>
+        <p class="brand-subtitle">Référentiel UI, tokens CSS et règles d'accessibilité WCAG AA</p>
+      </div>
+      <nav aria-label="Sections du Design System">
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#palette">Palette</a></li>
+          <li><a class="nav-link" href="#typographie">Typographie</a></li>
+          <li><a class="nav-link" href="#composants">Composants</a></li>
+          <li><a class="nav-link" href="#cartes">Cartes Concurrents</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- 1. PALETTE & CONTRASTES WCAG AA -->
+    <section id="palette" class="ds-section">
+      <h2 class="section-title">1. Palette &amp; Contrastes WCAG AA</h2>
+      <p class="section-desc">Variables CSS obligatoires. Aucune couleur hexadécimale ne doit être codée en dur dans les composants.</p>
+
+      <div class="swatch-grid">
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--bg);"></div>
+          <span class="swatch-name">Fond global</span>
+          <code class="mono-token">--bg: #F8FAFC</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--surface);"></div>
+          <span class="swatch-name">Surface cartes</span>
+          <code class="mono-token">--surface: #FFFFFF</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--text-primary);"></div>
+          <span class="swatch-name">Texte principal (&gt;15:1)</span>
+          <code class="mono-token">--text-primary: #0F172A</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--text-secondary);"></div>
+          <span class="swatch-name">Texte secondaire (&gt;7:1)</span>
+          <code class="mono-token">--text-secondary: #475569</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--primary);"></div>
+          <span class="swatch-name">Action principale (&gt;6.5:1)</span>
+          <code class="mono-token">--primary: #1D4ED8</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--primary-hover);"></div>
+          <span class="swatch-name">Action survol</span>
+          <code class="mono-token">--primary-hover: #1E40AF</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--border);"></div>
+          <span class="swatch-name">Bordures (1px)</span>
+          <code class="mono-token">--border: #CBD5E1</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--success);"></div>
+          <span class="swatch-name">Succès / Faible</span>
+          <code class="mono-token">--success: #15803D</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--warning);"></div>
+          <span class="swatch-name">Attention / Modéré</span>
+          <code class="mono-token">--warning: #B45309</code>
+        </article>
+        <article class="swatch-card">
+          <div class="swatch-preview" style="background-color: var(--danger);"></div>
+          <span class="swatch-name">Danger / Élevé</span>
+          <code class="mono-token">--danger: #B91C1C</code>
+        </article>
+      </div>
+    </section>
+
+    <!-- 2. TYPOGRAPHIE & ESPACEMENTS -->
+    <section id="typographie" class="ds-section">
+      <h2 class="section-title">2. Typographie &amp; Grille d'Espacement</h2>
+      <p class="section-desc">Base 16px (1rem), hauteur de ligne 1.5, grille multiple de 4px et rayons de bordure 6px / 8px.</p>
+
+      <div class="type-stack">
+        <div class="type-row">
+          <span class="type-label">Titre principal — Inter 700 / 1.75rem</span>
+          <p class="type-h1">Analyse de la concurrence territoriale</p>
+        </div>
+        <div class="type-row">
+          <span class="type-label">Sous-titre de section — Inter 600 / 1.25rem</span>
+          <p class="type-h2">Indicateurs de saturation par code NAF</p>
+        </div>
+        <div class="type-row">
+          <span class="type-label">Texte courant — Inter 400 / 1rem (line-height: 1.5)</span>
+          <p class="type-body">Consultez la densité des établissements actifs dans votre zone de chalandise et identifiez les opportunités d'implantation.</p>
+        </div>
+        <div class="type-row">
+          <span class="type-label">Données techniques — JetBrains Mono (SIREN, NAF, Chiffres clés)</span>
+          <p class="type-mono">SIREN: 842 910 354 • NAF: 56.10A • Rayon: 1 000 m</p>
+        </div>
+      </div>
+
+      <h3 style="margin: var(--space-6) 0 var(--space-3); font-size: 1rem;">Échelle d'espacement (multiples de 4px)</h3>
+      <div class="spacing-list">
+        <div class="spacing-item"><span class="mono-token" style="width: 64px;">8px</span><div class="spacing-bar" style="width: 8px;"></div></div>
+        <div class="spacing-item"><span class="mono-token" style="width: 64px;">12px</span><div class="spacing-bar" style="width: 12px;"></div></div>
+        <div class="spacing-item"><span class="mono-token" style="width: 64px;">16px</span><div class="spacing-bar" style="width: 16px;"></div></div>
+        <div class="spacing-item"><span class="mono-token" style="width: 64px;">24px</span><div class="spacing-bar" style="width: 24px;"></div></div>
+        <div class="spacing-item"><span class="mono-token" style="width: 64px;">32px</span><div class="spacing-bar" style="width: 32px;"></div></div>
+      </div>
+    </section>
+
+    <!-- 3. COMPOSANTS INTERACTIFS & FORMULAIRES -->
+    <section id="composants" class="ds-section">
+      <h2 class="section-title">3. Boutons, Badges &amp; Formulaires</h2>
+      <p class="section-desc">Rayon 6px (--radius-sm), états :hover, :focus-visible et :disabled pris en charge.</p>
+
+      <div class="component-row" style="margin-bottom: var(--space-6);">
+        <button type="button" class="btn btn-primary">Analyser la zone</button>
+        <button type="button" class="btn btn-secondary">Réinitialiser</button>
+        <button type="button" class="btn btn-primary" disabled>Chargement...</button>
+      </div>
+
+      <div class="component-row" style="margin-bottom: var(--space-6);">
+        <span class="badge badge-success">Saturation faible</span>
+        <span class="badge badge-warning">Concurrence modérée</span>
+        <span class="badge badge-danger">Zone saturée</span>
+      </div>
+
+      <form class="form-grid" onsubmit="return false;">
+        <div class="field">
+          <label class="field-label" for="demo-commune">Commune ou code postal</label>
+          <input id="demo-commune" class="field-control" type="text" placeholder="Ex : Puteaux ou 92800" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="demo-naf">Secteur d'activité (NAF)</label>
+          <select id="demo-naf" class="field-control">
+            <option value="56.10A">56.10A — Restauration traditionnelle</option>
+            <option value="10.71C">10.71C — Boulangerie et pâtisserie</option>
+            <option value="96.02A">96.02A — Coiffure</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="demo-disabled">Champ désactivé</label>
+          <input id="demo-disabled" class="field-control" type="text" value="Lecture seule" disabled />
+        </div>
+      </form>
+    </section>
+
+    <!-- 4. CARTES DE CONCURRENTS -->
+    <section id="cartes" class="ds-section">
+      <h2 class="section-title">4. Cartes de Concurrents</h2>
+      <p class="section-desc">Rayon 8px (--radius-md), bordure 1px --border et données techniques en JetBrains Mono.</p>
+
+      <div class="competitor-grid">
+        <article class="competitor-card">
+          <div class="competitor-header">
+            <div>
+              <h3 class="competitor-name">Boulangerie de l'Esplanade</h3>
+              <p class="competitor-address">18 Esplanade du Général de Gaulle, 92800 Puteaux</p>
+            </div>
+            <span class="badge badge-danger">Menace élevée</span>
+          </div>
+          <div class="competitor-meta">
+            <div>
+              <span class="meta-label">SIREN</span>
+              <span class="meta-value">512 489 031</span>
+            </div>
+            <div>
+              <span class="meta-label">Code NAF</span>
+              <span class="meta-value">10.71C</span>
+            </div>
+            <div>
+              <span class="meta-label">Distance</span>
+              <span class="meta-value">240 m</span>
+            </div>
+            <div>
+              <span class="meta-label">Effectif</span>
+              <span class="meta-value">10–19 sal.</span>
+            </div>
+          </div>
+          <div>
+            <button type="button" class="btn btn-secondary">Voir la fiche établissement</button>
+          </div>
+        </article>
+
+        <article class="competitor-card">
+          <div class="competitor-header">
+            <div>
+              <h3 class="competitor-name">Atelier Levain &amp; Café</h3>
+              <p class="competitor-address">42 Rue Jean Jaurès, 92800 Puteaux</p>
+            </div>
+            <span class="badge badge-success">Menace faible</span>
+          </div>
+          <div class="competitor-meta">
+            <div>
+              <span class="meta-label">SIREN</span>
+              <span class="meta-value">901 334 718</span>
+            </div>
+            <div>
+              <span class="meta-label">Code NAF</span>
+              <span class="meta-value">10.71C</span>
+            </div>
+            <div>
+              <span class="meta-label">Distance</span>
+              <span class="meta-value">780 m</span>
+            </div>
+            <div>
+              <span class="meta-label">Effectif</span>
+              <span class="meta-value">3–5 sal.</span>
+            </div>
+          </div>
+          <div>
+            <button type="button" class="btn btn-secondary">Voir la fiche établissement</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="site-footer">
+    Design System conforme à <code>.agent/skills/design-system-concurrence/SKILL.md</code> — Compatible 375px &amp; 1280+px sans débordement horizontal.
+  </footer>
+
+</body>
+</html>

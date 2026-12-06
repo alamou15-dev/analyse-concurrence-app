@@ -1,0 +1,38 @@
+{
+  "dependencies": {
+    "@astrojs/react": "^7.1.9",
+    "@tailwindcss/vite": "^4.3.5",
+    "apify-client": "^2.26.1",
+    "astro": "^7.4.14",
+    "axios": "^1.21.1",
+    "blob-creator": "^0.2.1",
+    "chart.js": "^4.6.2",
+    "leaflet": "^1.9.4",
+    "lucide": "^1.85.0",
+    "lucide-react": "^1.86.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.0"
+  },
+  "name": "analyse-concurrence-app",
+  "version": "1.0.0",
+  "description": "Outil web qui aide un futur commerçant à analyser la concurrence autour d'une adresse : concurrents actifs du même secteur, note de menace expliquée, ratio habitants/concurrent et fermetures récentes, à partir des API publiques de l'État.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "vitest run"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

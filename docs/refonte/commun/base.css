@@ -1,0 +1,64 @@
+/* Mécanique commune des maquettes (aucun choix esthétique ici : couleurs, typo et formes sont dans chaque piste). */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; overflow-x: clip; }
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; }
+ul { padding: 0; list-style: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.ico { width: 1em; height: 1em; flex: none; stroke-width: var(--ico-trait, 2); }
+
+/* Présentation de la planche (hors écrans capturés) */
+.planche { padding: 0; }
+.ecran { position: relative; }
+.ecran + .ecran { margin-top: var(--ecart-ecrans, 48px); }
+
+/* Bascule bureau / mobile : même seuil que l'appli (1024 px) */
+.app { display: none; }
+@media (min-width: 1024px) { .app.app--bureau { display: flex; } }
+@media (max-width: 1023.98px) { .app.app--mobile { display: flex; } }
+
+/* Bureau : au moins un écran 1280 x 800 ; la colonne s'allonge pour que la maquette montre tout
+   (dans l'appli, cette colonne défile). */
+.app--bureau { min-height: 800px; flex-direction: column; }
+.app--bureau .corps { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.app--bureau .colonne { min-height: 0; display: flex; flex-direction: column; }
+.app--bureau .liste, .app--bureau .zone { flex: 1; }
+.carte-panneau { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.app--bureau .carte-panneau { height: var(--hauteur-carte, 600px); align-self: start; }
+.carte-zone { position: relative; flex: 1; min-height: 0; isolation: isolate; }
+.carte { position: absolute; inset: 0; }
+.legende { position: absolute; z-index: 500; }
+
+/* Mobile : contenu à hauteur naturelle (la capture montre tout), vue carte = écran 390 x 844 */
+.app--mobile { flex-direction: column; min-height: 844px; }
+.app--mobile + .app--mobile { margin-top: 28px; }
+/* Barres sous les critères de la note : retirées (une barre pleine se lirait « bon » alors qu'elle veut dire « plus menaçant ») */
+.critere__barre { display: none !important; }
+.app--mobile .corps-mobile { flex: 1; display: flex; flex-direction: column; }
+.app--mobile > * { min-width: 0; }
+.nav-mobile { position: relative; }
+.app--mobile.vue-map { min-height: 844px; }
+.mobile-carte .carte-zone { min-height: 420px; }
+.app--mobile.vue-map .corps-mobile { min-height: 0; position: relative; }
+.mobile-carte { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mobile-carte .carte-panneau { flex: 1; }
+.feuille { position: absolute; left: 0; right: 0; bottom: 0; z-index: 600; }
+
+/* En-tête mobile : secteur sur toute la largeur, rayons dessous (comme le croquis mobile) */
+.app--mobile .entete--mobile .controles__secteur { flex-wrap: wrap; }
+.app--mobile .entete--mobile .controles__secteur .champ--secteur { flex: 1 1 100%; }
+.app--mobile .entete--mobile .rayons { flex: 1 1 100%; }
+.app--mobile .entete--mobile .rayon { flex: 1; }
+
+/* Fiche concurrent : mini-carte */
+.bloc--minicarte { position: relative; min-height: 280px; overflow: hidden; }
+.carte--fiche { position: absolute; inset: 0; }
+
+.leaflet-container { font: inherit; }
+.leaflet-tile-pane { filter: var(--carte-filtre, none); }
+.mq-wrap { background: none; border: 0; }
+.mq { display: block; width: 100%; height: 100%; }
+.concurrent__nom, .fermeture__nom, .identite__nom { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }

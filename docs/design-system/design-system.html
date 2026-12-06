@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Design System — GéoConcurrence Pro</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --bg: #0E1621;
+        --surface: #142030;
+        --surface-2: #1A2A3D;
+        --text-primary: #E4ECF4;
+        --text-secondary: #9DB0C4;
+        --primary: #62B0FF;
+        --primary-hover: #8CC5FF;
+        --primary-contrast: #0B1A2B;
+        --primary-bg: #17324F;
+        --border: #26384D;
+        --border-strong: #3A5573;
+        --success: #55D296;
+        --success-bg: #15352A;
+        --warning: #F4BE5B;
+        --warning-bg: #382D17;
+        --danger: #FF8080;
+        --danger-bg: #3A1D25;
+        --radius-md: 6px;
+        --radius-sm: 4px;
+        --font-sans: 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+        --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 32px 20px;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 15px;
+        line-height: 1.5;
+      }
+      .container { max-width: 960px; margin: 0 auto; display: grid; gap: 24px; }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        padding: 24px;
+      }
+      .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+      .swatch {
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 12px;
+        background: var(--bg);
+      }
+      .swatch-color { height: 40px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); margin-bottom: 8px; }
+      code { font-family: var(--font-mono); font-size: 13px; color: var(--text-secondary); }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 12px;
+        background: var(--surface-2);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
+        font: inherit;
+        font-weight: 600;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .btn:hover { border-color: var(--primary); }
+      .btn:focus-visible, .rayon:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+      .badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: var(--radius-sm);
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid currentColor;
+      }
+      .badge-success { background: var(--success-bg); color: var(--success); }
+      .badge-warning { background: var(--warning-bg); color: var(--warning); }
+      .badge-danger { background: var(--danger-bg); color: var(--danger); }
+      .rayons { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); }
+      .rayon { padding: 4px 8px; font: 500 12px var(--font-mono); color: var(--text-secondary); background: none; border: 0; border-radius: 3px; cursor: pointer; }
+      .rayon.is-actif { background: var(--primary); color: var(--primary-contrast); font-weight: 600; }
+      .kpi { min-width: 180px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+      .kpi span { display: block; font-size: 13px; color: var(--text-secondary); }
+      .kpi strong { display: block; font: 500 23px var(--font-mono); letter-spacing: -.02em; color: var(--primary); }
+      .jauge { height: 4px; margin-top: 7px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+      .jauge i { display: block; height: 100%; width: 27%; background: var(--primary); }
+      .niveau { display: inline-grid; grid-template-columns: repeat(3, 10px); gap: 3px; vertical-align: middle; }
+      .niveau i { height: 14px; border-radius: 2px; background: var(--danger); }
+      .mono { font-family: var(--font-mono); }
+      .historique { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-secondary); }
+      .historique strong { color: var(--text-primary); }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <section class="card">
+        <h1 style="margin:0 0 8px;">Design System — GéoConcurrence Pro</h1>
+        <p style="margin:0; color:var(--text-secondary);">Source de vérité UI, tokens CSS et accessibilité WCAG AA.</p>
+        <p class="historique"><strong>Refonte visuelle (piste B Vigie)</strong> — <span class="mono">2026-12-05</span> : tableau de bord sombre et dense, accent bleu signal, textes en IBM Plex Sans Condensed, chiffres en IBM Plex Mono, fond de carte « Sombre » par défaut. Mêmes textes, mêmes données, mêmes écrans ; seules les valeurs des jetons changent.</p>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 16px;">Palette &amp; Contrastes WCAG AA</h2>
+        <div class="swatches">
+          <div class="swatch"><div class="swatch-color" style="background:#0E1621;"></div><strong>Fond</strong><br /><code>--bg: #0E1621</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#142030;"></div><strong>Surface</strong><br /><code>--surface: #142030</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#1A2A3D;"></div><strong>Surface 2</strong><br /><code>--surface-2: #1A2A3D</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#E4ECF4;"></div><strong>Texte principal</strong><br /><code>--text-primary: #E4ECF4</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#9DB0C4;"></div><strong>Texte secondaire</strong><br /><code>--text-secondary: #9DB0C4</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#62B0FF;"></div><strong>Action principale</strong><br /><code>--primary: #62B0FF</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#8CC5FF;"></div><strong>Action survolée</strong><br /><code>--primary-hover: #8CC5FF</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#0B1A2B;"></div><strong>Texte sur l'accent</strong><br /><code>--primary-contrast: #0B1A2B</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#17324F;"></div><strong>Fond accent</strong><br /><code>--primary-bg: #17324F</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#26384D;"></div><strong>Bordure</strong><br /><code>--border: #26384D</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#3A5573;"></div><strong>Bordure forte</strong><br /><code>--border-strong: #3A5573</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#55D296;"></div><strong>Succès</strong><br /><code>--success: #55D296</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#F4BE5B;"></div><strong>Avertissement</strong><br /><code>--warning: #F4BE5B</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#FF8080;"></div><strong>Danger</strong><br /><code>--danger: #FF8080</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#15352A;"></div><strong>Fond succès</strong><br /><code>--success-bg: #15352A</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#382D17;"></div><strong>Fond avertissement</strong><br /><code>--warning-bg: #382D17</code></div>
+          <div class="swatch"><div class="swatch-color" style="background:#3A1D25;"></div><strong>Fond danger</strong><br /><code>--danger-bg: #3A1D25</code></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 16px;">Composants &amp; États</h2>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px;">
+          <button type="button" class="btn">Action principale</button>
+          <span class="badge badge-success">Menace Faible</span>
+          <span class="badge badge-warning">Menace Modérée</span>
+          <span class="badge badge-danger">Menace Élevée</span>
+          <div class="rayons" role="group" aria-label="Rayon de chalandise"><button type="button" class="rayon">500m</button><button type="button" class="rayon is-actif">1km</button><button type="button" class="rayon">2km</button><button type="button" class="rayon">5km</button></div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:flex-start; gap:12px; margin-top:16px;">
+          <div class="kpi"><span>Score Opportunité</span><strong>27 / 100</strong><div class="jauge" aria-hidden="true"><i></i></div></div>
+          <div class="kpi"><span>Saturation</span><span style="margin-top:6px;"><span class="badge badge-danger">Saturé</span> <span class="niveau" aria-hidden="true"><i></i><i></i><i></i></span></span></div>
+        </div>
+        <p style="margin:16px 0 0; color:var(--text-secondary);">Typographie : textes en <strong style="color:var(--text-primary);">IBM Plex Sans Condensed</strong> (400 à 700), chiffres en <strong class="mono" style="color:var(--text-primary);">IBM Plex Mono 64 · 20,4 / km²</strong> (400 à 600). Rayons : <code>--radius-xs: 3px</code>, <code>--radius-sm: 4px</code>, <code>--radius-md: 6px</code>.</p>
+      </section>
+    </main>
+  </body>
+</html>

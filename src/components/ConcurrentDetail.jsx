@@ -154,6 +154,7 @@ export default function ConcurrentDetail() {
 
   const latestFacebookPost = socialData?.latestFacebookPost || socialData?.facebookPosts?.[0] || null;
   const latestInstagramPost = socialData?.latestInstagramPost || null;
+  const officialSiteUrl = webEnrichment?.siteWeb || socialData?.siteWeb || null;
 
   // Mini-carte Leaflet pour localiser l'établissement
   useEffect(() => {
@@ -272,15 +273,36 @@ export default function ConcurrentDetail() {
                   </p>
                 </div>
 
-                {webEnrichment && (
+                {officialSiteUrl ? (
                   <a
-                    href={webEnrichment.siteWeb}
+                    href={officialSiteUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn--site"
                   >
                     <Globe size={16} aria-hidden="true" />
                     <span>Site officiel</span>
+                    <ExternalLink size={14} aria-hidden="true" />
+                  </a>
+                ) : isSocialLoading ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="btn btn--site"
+                    style={{ opacity: 0.75 }}
+                  >
+                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                    <span>Recherche du site...</span>
+                  </button>
+                ) : (
+                  <a
+                    href={`https://www.google.com/search?q=${encodeURIComponent(company.nomComplet)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn--site"
+                  >
+                    <Globe size={16} aria-hidden="true" />
+                    <span>Rechercher le site</span>
                     <ExternalLink size={14} aria-hidden="true" />
                   </a>
                 )}
@@ -561,9 +583,8 @@ export default function ConcurrentDetail() {
               )}
 
               <div
-                className={`grid gap-4 items-start ${
-                  activeNetwork === 'all' ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
-                }`}
+                className={`grid gap-4 items-start ${activeNetwork === 'all' ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
+                  }`}
               >
                 {(activeNetwork === 'all' || activeNetwork === 'instagram') && (
                   <div className="flex flex-col gap-2 min-w-0">

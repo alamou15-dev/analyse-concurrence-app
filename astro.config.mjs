@@ -1,6 +1,16 @@
 import { defineConfig } from 'astro/config';
 import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
+import { createBrandMiddleware } from './src/server/brandLookup.js';
+
+function brandValidationPlugin() {
+  return {
+    name: 'brand-validation-middleware',
+    configureServer(server) {
+      server.middlewares.use(createBrandMiddleware());
+    },
+  };
+}
 
 function socialScraperPlugin() {
   const inFlight = new Map();
@@ -95,6 +105,6 @@ function socialScraperPlugin() {
 export default defineConfig({
   integrations: [react()],
   vite: {
-    plugins: [tailwindcss(), socialScraperPlugin()],
+    plugins: [tailwindcss(), socialScraperPlugin(), brandValidationPlugin()],
   },
 });

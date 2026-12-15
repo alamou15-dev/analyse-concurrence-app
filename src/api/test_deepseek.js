@@ -79,6 +79,6 @@ résultat de la recherche brave pour les résaux sociaux : ${JSON.stringify(entr
 }
 
 // Exemple d'utilisation
-getEntrepriseInfos("redbull").then((data) => {
+getEntrepriseInfos("dameyo").then((data) => {
     console.log(data);
 });

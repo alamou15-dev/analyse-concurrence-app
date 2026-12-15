@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, LocateFixed, Map as MapIcon, BarChart3, Users, Loader2, RotateCcw, Search, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronUp, LocateFixed, Map as MapIcon, BarChart3, Users, Loader2, RotateCcw, Search, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { searchAddresses } from '../services/apiClient.js';
-import { fetchNearbyCompetitors, searchCompetitorsByName, SECTORS } from '../services/entreprisesApi.js';
+import { fetchNearbyCompetitors, SECTORS } from '../services/entreprisesApi.js';
 import { formatDistance, formatDensity } from '../utils/geo.js';
 import CarteConcurrence from './CarteConcurrence.jsx';
 import ThreatInfo from './ThreatInfo.jsx';
 import { RatioCard, ClosuresCard } from './ZoneInsights.jsx';
 import useZoneInsights from './useZoneInsights.js';
+import BrandValidationModal from './BrandValidationModal.jsx';
 
 const DEFAULT_COORDS = [48.8847, 2.2385]; // Paris — La Défense / Puteaux
 const RADII = [
@@ -41,6 +42,8 @@ export default function ExplorerApp() {
   const [reloadKey, setReloadKey] = useState(0);
   const [asideTab, setAsideTab] = useState('list'); // bureau : 'list' | 'zone'
   const [filterText, setFilterText] = useState('');
+  const [validationModalOpen, setValidationModalOpen] = useState(false);
+  const [validatedBrand, setValidatedBrand] = useState(null);
   const [totalResults, setTotalResults] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -72,29 +75,14 @@ export default function ExplorerApp() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Appel API /near_point (ou /search si recherche d'enseigne) avec debounce 300ms + AbortController
+  // Appel API /near_point avec debounce 300ms + AbortController.
+  // La recherche d'enseigne passe désormais par la modale de validation (Brave + Selenium + Hunter Logo).
   useEffect(() => {
     const controller = new AbortController();
-    const q = filterText.trim();
 
     const timer = setTimeout(async () => {
       setIsLoading(true);
       try {
-        if (q.length >= 2) {
-          const results = await searchCompetitorsByName({
-            query: q,
-            lat: targetCoords[0],
-            lng: targetCoords[1],
-            sectorId,
-            signal: controller.signal,
-          });
-          setPlaces(results);
-          setTotalResults(results.length);
-          setPage(1);
-          setTotalPages(1);
-          setApiError(null);
-          setSelectedId(results[0]?.id || null);
-        } else {
           // Charger les 4 premières pages (jusqu'à 100 établissements) en parallèle
           const first = await fetchNearbyCompetitors({
             lat: targetCoords[0],
@@ -143,7 +131,6 @@ export default function ExplorerApp() {
           setTotalPages(first.totalPages);
           setApiError(null);
           setSelectedId(null);
-        }
       } catch (err) {
         if (err?.name !== 'CanceledError' && err?.name !== 'AbortError') {
           // On vide la liste : mieux vaut aucun résultat qu'un résultat inventé ou périmé.
@@ -169,7 +156,7 @@ export default function ExplorerApp() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [targetCoords, radius, sectorId, filterText, reloadKey]);
+  }, [targetCoords, radius, sectorId, reloadKey]);
 
   async function handleLoadMore() {
     if (isLoadingMore || page >= totalPages) return;
@@ -592,9 +579,26 @@ export default function ExplorerApp() {
                   type="text"
                   value={filterText}
                   onChange={(e) => setFilterText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && filterText.trim().length >= 2) {
+                      e.preventDefault();
+                      setValidationModalOpen(true);
+                    }
+                  }}
                   placeholder="Rechercher une enseigne (ex: Bioburger) ou SIRET..."
                   className="champ flex-1"
                 />
+                <button
+                  type="button"
+                  onClick={() => setValidationModalOpen(true)}
+                  disabled={filterText.trim().length < 2}
+                  className="btn brand-modal__submit"
+                  style={{ height: 32 }}
+                  title="Ouvrir la modale de validation (Brave + Hunter Logo + Selenium)"
+                >
+                  <ShieldCheck size={14} />
+                  Vérifier
+                </button>
                 {isLoading && (
                   <span className="chargement">
                     <Loader2 size={14} className="animate-spin" />
@@ -602,6 +606,43 @@ export default function ExplorerApp() {
                   </span>
                 )}
               </div>
+
+              {validatedBrand && (
+                <div className="validated-brand" role="status">
+                  {validatedBrand.logoUrl && (
+                    <img
+                      src={validatedBrand.logoUrl}
+                      alt=""
+                      className="validated-brand__logo"
+                    />
+                  )}
+                  <span className="validated-brand__info">
+                    <strong>Validée :</strong>{' '}
+                    {validatedBrand.data?.nom_entreprise || validatedBrand.query}
+                    {validatedBrand.data?.siret ? ` • SIRET ${validatedBrand.data.siret}` : ''}
+                  </span>
+                  {(validatedBrand.data?.siren || validatedBrand.data?.siret) && (
+                    <a
+                      href={`/concurrent?siren=${encodeURIComponent(
+                        validatedBrand.data.siren || validatedBrand.data.siret.slice(0, 9)
+                      )}&siret=${encodeURIComponent(validatedBrand.data.siret || '')}`}
+                      className="lien-fiche"
+                      style={{ flex: 'none' }}
+                    >
+                      Fiche →
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn--icone"
+                    style={{ width: 24, height: 24 }}
+                    onClick={() => setValidatedBrand(null)}
+                    aria-label="Masquer la confirmation"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
 
               <div className="compteur">
                 <span>
@@ -614,7 +655,7 @@ export default function ExplorerApp() {
                   </strong>{' '}
                   dans l'API
                 </span>
-                {filterText.trim().length < 2 && page < totalPages && (
+                {page < totalPages && (
                   <button
                     type="button"
                     onClick={handleLoadMore}
@@ -716,13 +757,67 @@ export default function ExplorerApp() {
 
             {mobileTab === 'list' && (
               <div className="flex-1 overflow-y-auto px-3 py-2.5 flex flex-col gap-1.5">
-                <input
-                  type="text"
-                  value={filterText}
-                  onChange={(e) => setFilterText(e.target.value)}
-                  placeholder="Filtrer par nom, SIRET ou adresse..."
-                  className="champ w-full flex-none"
-                />
+                <div className="flex items-center gap-2 flex-none">
+                  <input
+                    type="text"
+                    value={filterText}
+                    onChange={(e) => setFilterText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && filterText.trim().length >= 2) {
+                        e.preventDefault();
+                        setValidationModalOpen(true);
+                      }
+                    }}
+                    placeholder="Rechercher une enseigne (ex: Bioburger)..."
+                    className="champ flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setValidationModalOpen(true)}
+                    disabled={filterText.trim().length < 2}
+                    className="btn brand-modal__submit"
+                    style={{ height: 32 }}
+                  >
+                    <ShieldCheck size={14} />
+                    Vérifier
+                  </button>
+                </div>
+                {validatedBrand && (
+                  <div className="validated-brand flex-none" role="status">
+                    {validatedBrand.logoUrl && (
+                      <img
+                        src={validatedBrand.logoUrl}
+                        alt=""
+                        className="validated-brand__logo"
+                      />
+                    )}
+                    <span className="validated-brand__info">
+                      <strong>Validée :</strong>{' '}
+                      {validatedBrand.data?.nom_entreprise || validatedBrand.query}
+                      {validatedBrand.data?.siret ? ` • ${validatedBrand.data.siret}` : ''}
+                    </span>
+                    {(validatedBrand.data?.siren || validatedBrand.data?.siret) && (
+                      <a
+                        href={`/concurrent?siren=${encodeURIComponent(
+                          validatedBrand.data.siren || validatedBrand.data.siret.slice(0, 9)
+                        )}&siret=${encodeURIComponent(validatedBrand.data.siret || '')}`}
+                        className="lien-fiche"
+                        style={{ flex: 'none' }}
+                      >
+                        Fiche →
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn--icone"
+                      style={{ width: 24, height: 24 }}
+                      onClick={() => setValidatedBrand(null)}
+                      aria-label="Masquer la confirmation"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
                 {renderCompetitorCards()}
               </div>
             )}
@@ -787,6 +882,27 @@ export default function ExplorerApp() {
           <span>Analyse</span>
         </button>
       </nav>
+
+      <BrandValidationModal
+        isOpen={validationModalOpen}
+        query={filterText.trim()}
+        targetCoords={targetCoords}
+        locationLabel={addressQuery.trim()}
+        sectorName={(SECTORS.find((s) => s.id === sectorId) || SECTORS[0]).name}
+        sectorNaf={sectorNaf}
+        onClose={() => setValidationModalOpen(false)}
+        onValidate={(result) => {
+          setValidatedBrand(result);
+          setValidationModalOpen(false);
+          const siret = (result?.data?.siret || '').replace(/\s+/g, '');
+          const siren = (result?.data?.siren || '').replace(/\s+/g, '') || siret.slice(0, 9);
+          if (siren) {
+            const params = new URLSearchParams({ siren });
+            if (siret) params.set('siret', siret);
+            window.location.href = `/concurrent?${params.toString()}`;
+          }
+        }}
+      />
     </div>
   );
 }

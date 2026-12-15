@@ -293,6 +293,57 @@ select:focus-visible {
   .web__titre { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
   .web__description { margin: 4px 0 0; font-size: 14px; color: var(--text-secondary); }
   .web__extrait { margin: 0; padding: 10px 12px; font-size: 12.5px; color: var(--text-secondary); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+
+  /* ---------- modale de validation d'enseigne (Brave + Selenium + Hunter Logo) ---------- */
+  .brand-modal-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 12px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(4px); }
+  .brand-modal { width: 100%; max-width: 980px; max-height: calc(100dvh - 24px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, .55); }
+  .brand-modal__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); flex: none; }
+  .brand-modal__identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .brand-modal__logo { width: 40px; height: 40px; flex: none; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--primary); }
+  .brand-modal__logo img { width: 100%; height: 100%; object-fit: contain; background: var(--text-primary); padding: 2px; }
+  .brand-modal__title { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand-modal__subtitle { margin: 2px 0 0; font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand-modal__form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .brand-modal__body { padding: 16px; overflow-y: auto; flex: 1; min-height: 0; }
+  .brand-modal__state { display: flex; align-items: center; gap: 12px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+  .brand-modal__state--error { border-color: var(--danger); background: var(--danger-bg); flex-wrap: wrap; }
+  .brand-modal__state-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--text-primary); }
+  .brand-modal__state-desc { margin: 2px 0 0; font-size: 13px; color: var(--text-secondary); }
+  .brand-modal__grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  @media (min-width: 820px) { .brand-modal__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); } }
+  .brand-modal__preview { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .brand-modal__preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .brand-modal__section-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+  .brand-modal__shot-box { aspect-ratio: 16 / 10; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .brand-modal__shot-img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
+  .brand-modal__shot-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; font-size: 12.5px; color: var(--text-secondary); }
+  .brand-modal__shot-caption { margin: 0; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand-modal__desc { margin: 4px 0 0; padding: 8px 10px; font-size: 12.5px; color: var(--text-secondary); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .brand-modal__fields { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .brand-modal__fields-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .brand-modal__group { display: flex; flex-direction: column; gap: 6px; }
+  .brand-modal__group-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-secondary); padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .brand-field { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); transition: border-color .15s var(--ease); }
+  .brand-field.is-checked { border-color: var(--primary); }
+  .brand-field__checkbox { margin-top: 22px; width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; flex: none; }
+  .brand-field__content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .brand-field__label { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
+  .brand-field__input-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .brand-field__input { flex: 1; height: 30px; font-size: 12.5px; }
+  .brand-modal__refine { padding: 12px 16px; border-top: 1px solid var(--warning); background: var(--warning-bg); display: flex; flex-direction: column; gap: 8px; flex: none; }
+  .brand-modal__refine-title { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--warning); }
+  .brand-modal__footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface-2); flex: none; flex-wrap: wrap; }
+  .brand-modal__counter { font-size: 12.5px; color: var(--text-secondary); }
+  .brand-modal__counter strong { font-family: var(--font-mono); color: var(--primary); }
+  .brand-modal__actions { display: flex; align-items: center; gap: 8px; }
+  .brand-modal__submit { background: var(--primary); color: var(--primary-contrast); border-color: var(--primary); }
+  .brand-modal__submit:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+  /* ---------- bandeau enseigne validée ---------- */
+  .validated-brand { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--success); border-radius: var(--radius-sm); background: var(--success-bg); font-size: 12px; color: var(--text-primary); min-width: 0; }
+  .validated-brand__logo { width: 24px; height: 24px; border-radius: var(--radius-xs); object-fit: contain; background: var(--text-primary); padding: 1px; flex: none; }
+  .validated-brand__info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .validated-brand__info strong { color: var(--success); }
 }
 
 /* ---------- Leaflet (habillage sombre) ----------

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { Builder } from 'selenium-webdriver';
 import chrome from 'selenium-webdriver/chrome.js';
+import { OpenRouter } from '@openrouter/sdk';
 import { calculateHaversineDistance } from '../utils/geo.js';
 import { needsArrondissement } from '../utils/zone.js';
 
@@ -51,7 +52,7 @@ function readJsonBody(req) {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 100_000) {
+      if (raw.length > 8_000_000) {
         reject(new Error('Requête trop volumineuse.'));
         req.destroy();
       }
@@ -224,7 +225,16 @@ function normalizeText(value) {
  * Extrait tous les établissements ACTIFS d'une liste de résultats API Entreprises
  * et les score par pertinence de nom + proximité géographique.
  */
-function pickBestActiveEstablishment(results, query, { lat, lng, codeCommune = '', sectorNaf = '' } = {}) {
+function pickBestActiveEstablishment(
+  results,
+  query,
+  { lat, lng, codeCommune = '', sectorNaf = '', excludedSirets = [] } = {}
+) {
+  const excludedSet = new Set(
+    (Array.isArray(excludedSirets) ? excludedSirets : []).map((s) =>
+      String(s || '').replace(/\s+/g, '')
+    )
+  );
   const tokens = normalizeText(query).split(' ').filter((t) => t.length >= 2);
   const sectorNafList = String(sectorNaf || '')
     .split(',')
@@ -248,7 +258,7 @@ function pickBestActiveEstablishment(results, query, { lat, lng, codeCommune = '
     for (const etab of rawEtabs) {
       if (!etab || etab.etat_administratif !== 'A') continue;
       const siret = etab.siret || '';
-      if (!/^\d{14}$/.test(siret) || seenSirets.has(siret)) continue;
+      if (!/^\d{14}$/.test(siret) || seenSirets.has(siret) || excludedSet.has(siret)) continue;
       seenSirets.add(siret);
 
       const displayName =
@@ -300,9 +310,9 @@ function pickBestActiveEstablishment(results, query, { lat, lng, codeCommune = '
       const eLng = etab.longitude ? Number(etab.longitude) : null;
       const distance =
         typeof eLat === 'number' &&
-        typeof eLng === 'number' &&
-        !Number.isNaN(eLat) &&
-        !Number.isNaN(eLng)
+          typeof eLng === 'number' &&
+          !Number.isNaN(eLat) &&
+          !Number.isNaN(eLng)
           ? calculateHaversineDistance(lat, lng, eLat, eLng)
           : null;
 
@@ -421,7 +431,10 @@ async function verifyActiveSiret(rawSiret) {
  * via l'API publique gratuite recherche-entreprises.api.gouv.fr,
  * en combinant proximité GPS (/near_point) et recherche textuelle (/search).
  */
-async function fetchOfficialHint(query, { lat, lng, codeCommune = '', sectorNaf = '' } = {}) {
+async function fetchOfficialHint(
+  query,
+  { lat, lng, codeCommune = '', sectorNaf = '', excludedSirets = [] } = {}
+) {
   try {
     const searchParams = {
       q: query,
@@ -450,7 +463,13 @@ async function fetchOfficialHint(query, { lat, lng, codeCommune = '', sectorNaf 
       ...(Array.isArray(searchResp?.data?.results) ? searchResp.data.results : []),
     ];
 
-    let best = pickBestActiveEstablishment(combinedResults, query, { lat, lng, codeCommune, sectorNaf });
+    let best = pickBestActiveEstablishment(combinedResults, query, {
+      lat,
+      lng,
+      codeCommune,
+      sectorNaf,
+      excludedSirets,
+    });
 
     // Si aucun résultat avec le filtre NAF/commune, retente /search sans filtre NAF mais garde le code commune si possible
     if (!best && (codeCommune || sectorNaf)) {
@@ -461,7 +480,13 @@ async function fetchOfficialHint(query, { lat, lng, codeCommune = '', sectorNaf 
         })
         .catch(() => null);
       const broadResults = Array.isArray(broadResp?.data?.results) ? broadResp.data.results : [];
-      best = pickBestActiveEstablishment(broadResults, query, { lat, lng, codeCommune, sectorNaf });
+      best = pickBestActiveEstablishment(broadResults, query, {
+        lat,
+        lng,
+        codeCommune,
+        sectorNaf,
+        excludedSirets,
+      });
     }
 
     return best;
@@ -542,17 +567,35 @@ function sanitizeSocialUrl(rawUrl, network, brandNames = []) {
   return normalized;
 }
 
-function extractFallbackFromSources(query, generalSources, socialSources, officialHint) {
+function normalizeForCompare(urlOrVal) {
+  return String(urlOrVal || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/\/+$/, '');
+}
+
+function isExcluded(val, list) {
+  if (!val || !Array.isArray(list) || list.length === 0) return false;
+  const target = normalizeForCompare(val);
+  return list.some((item) => normalizeForCompare(item) === target);
+}
+
+function extractFallbackFromSources(query, generalSources, socialSources, officialHint, excludedValues = {}) {
   const brandNames = [query, officialHint?.nom_entreprise].filter(Boolean);
   const findFirstValid = (arr, network) => {
     for (const s of arr) {
       const cleaned = sanitizeSocialUrl(s.url, network, brandNames);
-      if (cleaned) return cleaned;
+      if (cleaned && !isExcluded(cleaned, excludedValues[network])) return cleaned;
     }
     return '';
   };
   const skipSite = /(facebook|instagram|tiktok|twitter|x\.com|linkedin|youtube|societe\.com|pappers\.fr|verif\.com|pagesjaunes|wikipedia|annuaire-entreprises|data\.gouv\.fr|infogreffe|manageo|kompass|bodacc|yelp|tripadvisor|google\.)/i;
-  const siteCandidate = generalSources.find((s) => !skipSite.test(s.url))?.url || '';
+  const siteCandidate =
+    generalSources.find(
+      (s) => !skipSite.test(s.url) && !isExcluded(s.url, excludedValues.site_entreprise)
+    )?.url || '';
 
   return {
     nom_entreprise: officialHint?.nom_entreprise || query,
@@ -580,11 +623,25 @@ export async function lookupBrandWithBrave({
   locationLabel = '',
   sectorName = '',
   sectorNaf = '',
+  onlyFields = [],
+  existingData = null,
+  excludedValues = {},
 }) {
   const trimmed = String(query || '').trim();
   if (trimmed.length < 2) {
     throw new Error('Veuillez saisir au moins 2 caractères pour rechercher une enseigne.');
   }
+
+  const targetFields = Array.isArray(onlyFields)
+    ? onlyFields.map((f) => String(f || '').trim()).filter(Boolean)
+    : [];
+  const isPartial = targetFields.length > 0 && existingData && typeof existingData === 'object';
+
+  const legalSet = new Set(['nom_entreprise', 'siret', 'siren', 'code_naf', 'adresse']);
+  const socialSet = new Set(['facebook', 'instagram', 'x', 'tiktok']);
+  const needLegal = !isPartial || targetFields.some((f) => legalSet.has(f));
+  const needSite = !isPartial || targetFields.includes('site_entreprise');
+  const needSocial = !isPartial || targetFields.some((f) => socialSet.has(f));
 
   // Si un libellé de lieu est fourni (ex: adresse tapée), on s'assure de cibler ses coordonnées exactes
   let searchLat = lat;
@@ -609,14 +666,23 @@ export async function lookupBrandWithBrave({
   const braveSocialQuery = `"${trimmed}" compte officiel (site:x.com OR site:instagram.com OR site:tiktok.com OR site:facebook.com)`;
 
   const [generalRes, socialRes, officialHint] = await Promise.all([
-    searchBrave(braveIdentityQuery, 10, { lat: searchLat, lng: searchLng }),
-    searchBrave(braveSocialQuery, 20, { lat: searchLat, lng: searchLng }).catch(() => ({ sources: {} })),
-    fetchOfficialHint(trimmed, {
-      lat: searchLat,
-      lng: searchLng,
-      codeCommune: commune?.code || '',
-      sectorNaf,
-    }),
+    needSite
+      ? searchBrave(braveIdentityQuery, 10, { lat: searchLat, lng: searchLng })
+      : Promise.resolve({ sources: {} }),
+    needSocial
+      ? searchBrave(braveSocialQuery, 20, { lat: searchLat, lng: searchLng }).catch(() => ({ sources: {} }))
+      : Promise.resolve({ sources: {} }),
+    needLegal
+      ? fetchOfficialHint(trimmed, {
+        lat: searchLat,
+        lng: searchLng,
+        codeCommune: commune?.code || '',
+        sectorNaf,
+        excludedSirets: [
+          ...(Array.isArray(excludedValues?.siret) ? excludedValues.siret : []),
+        ],
+      })
+      : Promise.resolve(null),
   ]);
 
   const generalSources = summarizeBraveSources(generalRes);
@@ -624,9 +690,9 @@ export async function lookupBrandWithBrave({
 
   const openRouterKey = resolveEnv('OPENROUTER_API_KEY');
   let extracted = null;
-  let sourceMode = 'brave+openrouter';
+  let sourceMode = needSite || needSocial ? 'brave+openrouter' : 'official-api';
 
-  if (openRouterKey) {
+  if (openRouterKey && (needSite || needSocial)) {
     const prompt = `Tu es un assistant d'analyse d'entreprises françaises.
 Analyse les résultats de recherche Brave pour l'enseigne suivante : "${trimmed}".
 Localisation ciblée : "${resolvedLocation || 'France'}".
@@ -634,6 +700,11 @@ Secteur d'activité ciblé : "${resolvedSector || 'Non précisé'}" (NAF : "${se
 Privilégie l'établissement correspondant à cette zone et à ce secteur.
 Pour "site_entreprise", choisis UNIQUEMENT le site web commercial officiel de l'enseigne (ex: carrefour.fr ou la page officielle du magasin local), JAMAIS un annuaire légal (pappers, societe.com, annuaire-entreprises.data.gouv.fr, pagesjaunes, wikipedia) ni une page institutionnelle "/groupe" si le site commercial existe.
 Pour "x", "instagram", "tiktok" et "facebook", retourne UNIQUEMENT l'URL du compte OFFICIEL de l'enseigne (ex: https://x.com/CarrefourFrance). REJETTE tout lien de tweet (/status/), de post individuel ou de compte d'un particulier qui parle simplement de l'enseigne. Laisse "" si aucun compte officiel n'est clairement identifiable.
+${
+  excludedValues && Object.keys(excludedValues).length > 0
+    ? `Valeurs déjà rejetées par l'utilisateur / le vérificateur (NE JAMAIS les reproposer, choisis une autre candidate ou laisse "") : ${JSON.stringify(excludedValues)}`
+    : ''
+}
 
 Réponds UNIQUEMENT en JSON valide avec exactement ces clés (laisse une chaîne vide "" si introuvable, n'invente jamais de SIRET ou de lien) :
 {
@@ -694,23 +765,52 @@ ${JSON.stringify(socialSources)}
   const verifiedOfficial =
     officialHint || (extracted?.siret ? await verifyActiveSiret(extracted.siret) : null);
 
-  const brandNames = [trimmed, verifiedOfficial?.nom_entreprise].filter(Boolean);
-  const fallback = extractFallbackFromSources(trimmed, generalSources, socialSources, verifiedOfficial);
-  const merged = {
+  const brandNames = [trimmed, verifiedOfficial?.nom_entreprise, existingData?.nom_entreprise].filter(Boolean);
+  const fallback = extractFallbackFromSources(trimmed, generalSources, socialSources, verifiedOfficial, excludedValues);
+  const pickUrl = (raw, network) => {
+    const cleaned = network
+      ? sanitizeSocialUrl(raw, network, brandNames)
+      : normalizeHttpUrl(raw);
+    if (cleaned && !isExcluded(cleaned, excludedValues?.[network || 'site_entreprise'])) {
+      return cleaned;
+    }
+    return fallback[network || 'site_entreprise'] || '';
+  };
+  const fresh = {
     nom_entreprise: verifiedOfficial?.nom_entreprise || extracted?.nom_entreprise || fallback.nom_entreprise || trimmed,
     siret: verifiedOfficial?.siret || '',
     siren: verifiedOfficial?.siren || '',
     adresse: verifiedOfficial?.adresse || '',
     code_naf: verifiedOfficial?.code_naf || '',
-    site_entreprise: normalizeHttpUrl(extracted?.site_entreprise || fallback.site_entreprise),
-    facebook:
-      sanitizeSocialUrl(extracted?.facebook, 'facebook', brandNames) || fallback.facebook,
-    instagram:
-      sanitizeSocialUrl(extracted?.instagram, 'instagram', brandNames) || fallback.instagram,
-    x: sanitizeSocialUrl(extracted?.x, 'x', brandNames) || fallback.x,
-    tiktok: sanitizeSocialUrl(extracted?.tiktok, 'tiktok', brandNames) || fallback.tiktok,
+    site_entreprise: pickUrl(extracted?.site_entreprise, null),
+    facebook: pickUrl(extracted?.facebook, 'facebook'),
+    instagram: pickUrl(extracted?.instagram, 'instagram'),
+    x: pickUrl(extracted?.x, 'x'),
+    tiktok: pickUrl(extracted?.tiktok, 'tiktok'),
     description: extracted?.description || '',
   };
+
+  // En relance partielle, on ne met à jour QUE les champs demandés.
+  // Exception cohérente : si le SIRET (ou un champ légal) est relancé et qu'un nouvel établissement
+  // actif est trouvé, on synchronise tout le bloc légal (siret, siren, adresse, code_naf, nom_entreprise)
+  // sans toucher aux champs web / réseaux sociaux déjà validés.
+  const merged = isPartial ? { ...existingData } : fresh;
+  if (isPartial) {
+    const syncLegalGroup =
+      targetFields.some((k) => legalSet.has(k)) &&
+      Boolean(fresh.siret) &&
+      fresh.siret !== existingData?.siret;
+
+    const keysToApply = syncLegalGroup
+      ? Array.from(new Set([...targetFields, 'nom_entreprise', 'siret', 'siren', 'adresse', 'code_naf']))
+      : targetFields;
+
+    for (const key of keysToApply) {
+      if (key in fresh) {
+        merged[key] = fresh[key];
+      }
+    }
+  }
 
   const domain = extractDomain(merged.site_entreprise);
   const logoUrl = domain ? `${HUNTER_LOGO_BASE}/${domain}` : '';
@@ -804,7 +904,7 @@ export async function captureHomepageScreenshot(rawUrl) {
       lastError = err;
     } finally {
       if (driver) {
-        await driver.quit().catch(() => {});
+        await driver.quit().catch(() => { });
       }
     }
   }
@@ -814,9 +914,198 @@ export async function captureHomepageScreenshot(rawUrl) {
   );
 }
 
+const DECISION_MODEL = 'liquid/d1.3-ultra';
+const DECISION_THRESHOLD = 0.7;
+
+const FIELD_CRITERIA = {
+  nom_entreprise: {
+    label: "Nom de l'entreprise",
+    yes: (val, ctx) => `Le nom "${val}" correspond à l'enseigne recherchée "${ctx.query}" ou à une déclinaison/format officiel de cette enseigne (ex: City, Express, Market, Contact, Drive, Boutique).`,
+    no: (val, ctx) => `Le nom "${val}" désigne clairement une autre enseigne concurrente ou sans rapport avec "${ctx.query}".`,
+  },
+  siret: {
+    label: 'SIRET',
+    yes: (val, ctx) => `Le SIRET "${val}" est un identifiant valide à 14 chiffres cohérent avec l'établissement "${ctx.query}" à "${ctx.location || 'France'}".`,
+    no: (val, ctx) => `Le SIRET "${val}" est mal formé, vide ou incohérent avec "${ctx.query}".`,
+  },
+  siren: {
+    label: 'SIREN',
+    yes: (val, ctx) => `Le SIREN "${val}" correspond bien aux 9 premiers chiffres du SIRET de "${ctx.query}".`,
+    no: (val, ctx) => `Le SIREN "${val}" est invalide ou ne correspond pas au SIRET de "${ctx.query}".`,
+  },
+  code_naf: {
+    label: 'Code NAF',
+    yes: (val, ctx) => `Le code NAF "${val}" correspond à un établissement commercial cohérent avec "${ctx.query}" (secteur recherché : "${ctx.sectorName || 'non précisé'}") et n'est pas un bailleur immobilier sans rapport.`,
+    no: (val, ctx) => `Le code NAF "${val}" ne correspond pas à l'activité réelle de "${ctx.query}".`,
+  },
+  adresse: {
+    label: 'Adresse',
+    yes: (val, ctx) => `L'adresse "${val}" est située dans ou à proximité de "${ctx.location || 'la zone recherchée'}".`,
+    no: (val, ctx) => `L'adresse "${val}" est dans une autre ville ou incohérente avec "${ctx.location || 'la zone recherchée'}".`,
+  },
+  site_entreprise: {
+    label: 'Site officiel',
+    yes: (val, ctx) => `L'URL "${val}" est bien le site commercial officiel de "${ctx.query}" (et la capture d'écran, si fournie, correspond à "${ctx.query}").`,
+    no: (val, ctx) => `L'URL "${val}" est un annuaire (pappers, societe.com, pagesjaunes), une erreur, ou appartient à une autre enseigne que "${ctx.query}".`,
+  },
+  facebook: {
+    label: 'Facebook',
+    yes: (val, ctx) => `L'URL "${val}" est la page Facebook officielle (nationale ou locale) de l'enseigne "${ctx.query}" (format page/profil, et non un post isolé ni une autre enseigne).`,
+    no: (val, ctx) => `L'URL "${val}" est un post isolé, le profil d'un particulier ou une autre enseigne que "${ctx.query}".`,
+  },
+  instagram: {
+    label: 'Instagram',
+    yes: (val, ctx) => `L'URL "${val}" est le compte Instagram officiel (national ou local) de l'enseigne "${ctx.query}" (format profil, et non un post/reel isolé ni une autre enseigne).`,
+    no: (val, ctx) => `L'URL "${val}" est un post/reel isolé, le compte d'un particulier ou une autre enseigne que "${ctx.query}".`,
+  },
+  x: {
+    label: 'X (Twitter)',
+    yes: (val, ctx) => `L'URL "${val}" est le profil X officiel (national ou local) de l'enseigne "${ctx.query}" (format https://x.com/<handle>, et non un tweet /status/ ni le compte d'un particulier).`,
+    no: (val, ctx) => `L'URL "${val}" est un tweet individuel (/status/), un compte de particulier ou une autre enseigne que "${ctx.query}".`,
+  },
+  tiktok: {
+    label: 'TikTok',
+    yes: (val, ctx) => `L'URL "${val}" est le compte TikTok officiel (national ou local) de l'enseigne "${ctx.query}" (format https://www.tiktok.com/@handle, et non une vidéo isolée ni un particulier).`,
+    no: (val, ctx) => `L'URL "${val}" est une vidéo isolée (/video/), le compte d'un particulier sans lien avec "${ctx.query}" ou une autre enseigne.`,
+  },
+};
+
+/**
+ * Passe d'aide à la décision via @openrouter/sdk (modèle liquid/d1.3-ultra, questions noul),
+ * sur le modèle de src/api/aidecision.js.
+ * Retourne un verdict { valid, score } pour chaque champ non vide.
+ */
+export async function verifyBrandWithDecisionModel({
+  query,
+  location = '',
+  sectorName = '',
+  sectorNaf = '',
+  data = {},
+  screenshotDataUrl = '',
+  onlyFields = [],
+}) {
+  const apiKey = resolveEnv('OPENROUTER_API_KEY');
+  if (!apiKey) {
+    throw new Error('Clé OPENROUTER_API_KEY non configurée dans .env.');
+  }
+
+  const ctx = {
+    query: String(query || '').trim(),
+    location: String(location || '').trim(),
+    sectorName: String(sectorName || '').trim(),
+    sectorNaf: String(sectorNaf || '').trim(),
+  };
+
+  const allowedKeys =
+    Array.isArray(onlyFields) && onlyFields.length > 0 ? new Set(onlyFields) : null;
+
+  const questions = {};
+  for (const [key, def] of Object.entries(FIELD_CRITERIA)) {
+    if (allowedKeys && !allowedKeys.has(key)) continue;
+    const val = String(data?.[key] || '').trim();
+    if (!val) continue;
+    questions[key] = {
+      type: 'noul',
+      instructions: `Le champ "${def.label}" (${val}) est-il valide pour l'enseigne "${ctx.query}" ?`,
+      criteria: {
+        true: def.yes(val, ctx),
+        false: def.no(val, ctx),
+      },
+    };
+  }
+
+  if (Object.keys(questions).length === 0) {
+    return { model: DECISION_MODEL, results: {}, allValid: false, invalidCount: 0 };
+  }
+
+  const stateSummary = `Enseigne recherchée : ${ctx.query}
+Zone / localisation : ${ctx.location || 'Non précisée'}
+Secteur recherché : ${ctx.sectorName || 'Non précisé'} (NAF ${ctx.sectorNaf || '—'})
+Données proposées : ${JSON.stringify(data)}`;
+
+  const state = [stateSummary];
+  if (
+    typeof screenshotDataUrl === 'string' &&
+    screenshotDataUrl.startsWith('data:image/')
+  ) {
+    state.push({
+      type: 'image_url',
+      image_url: { url: screenshotDataUrl },
+    });
+  }
+
+  const openrouter = new OpenRouter({ apiKey });
+  const [decision, officialCheck] = await Promise.all([
+    openrouter.alpha.decisions.create({
+      decisionsRequest: {
+        model: DECISION_MODEL,
+        state,
+        questions,
+      },
+    }),
+    data?.siret ? verifyActiveSiret(data.siret) : Promise.resolve(null),
+  ]);
+
+  const answers = decision?.answers || {};
+  const results = {};
+  let invalidCount = 0;
+
+  for (const key of Object.keys(questions)) {
+    // Vérification factuelle via l'API officielle INSEE/Entreprises pour les champs légaux :
+    // un LLM n'a pas accès au registre SIRENE et ne peut pas prouver un SIRET de mémoire.
+    if (officialCheck) {
+      if (key === 'siret') {
+        results[key] = { valid: true, score: 1 };
+        continue;
+      }
+      if (key === 'siren' && String(data.siren || '').replace(/\s+/g, '') === officialCheck.siren) {
+        results[key] = { valid: true, score: 1 };
+        continue;
+      }
+      if (
+        key === 'code_naf' &&
+        String(data.code_naf || '').trim().toUpperCase() ===
+          String(officialCheck.code_naf || '').trim().toUpperCase()
+      ) {
+        results[key] = { valid: true, score: 1 };
+        continue;
+      }
+      if (
+        key === 'adresse' &&
+        normalizeText(data.adresse) &&
+        normalizeText(data.adresse) === normalizeText(officialCheck.adresse)
+      ) {
+        results[key] = { valid: true, score: 1 };
+        continue;
+      }
+    } else if (key === 'siret' && data?.siret) {
+      // SIRET absent ou fermé dans le registre officiel -> invalide
+      results[key] = { valid: false, score: 0 };
+      invalidCount += 1;
+      continue;
+    }
+
+    const ans = answers[key];
+    if (ans && ans.type === 'noul' && typeof ans.noul === 'number') {
+      const valid = ans.noul >= DECISION_THRESHOLD;
+      if (!valid) invalidCount += 1;
+      results[key] = { valid, score: ans.noul };
+    }
+  }
+
+  return {
+    model: DECISION_MODEL,
+    threshold: DECISION_THRESHOLD,
+    results,
+    allValid: invalidCount === 0 && Object.keys(results).length > 0,
+    invalidCount,
+  };
+}
+
 /**
  * Crée le middleware Vite/Connect pour :
  *  - POST /api/brand-lookup
+ *  - POST /api/brand-verify
  *  - GET  /api/brand-screenshot?url=...
  *  - GET  /api/hunter-logo?domain=...
  */
@@ -842,15 +1131,19 @@ export function createBrandMiddleware() {
         const locationLabel = String(body.locationLabel || '').trim();
         const sectorName = String(body.sectorName || '').trim();
         const sectorNaf = String(body.sectorNaf || '').trim();
+        const onlyFields = Array.isArray(body.onlyFields) ? body.onlyFields : [];
+        const existingData = body.existingData && typeof body.existingData === 'object' ? body.existingData : null;
+        const excludedValues = body.excludedValues && typeof body.excludedValues === 'object' ? body.excludedValues : {};
         const forceRefresh = Boolean(body.refresh);
 
         if (query.length < 2) {
           return sendJson(res, 400, { error: 'Veuillez saisir au moins 2 caractères.' });
         }
 
+        const isPartial = onlyFields.length > 0 && existingData;
         const cacheKey = `${query.toLowerCase()}|${sectorNaf}|${locationLabel.toLowerCase()}|${lat.toFixed(3)},${lng.toFixed(3)}`;
         const cached = lookupCache.get(cacheKey);
-        if (!forceRefresh && cached && Date.now() - cached.ts < LOOKUP_CACHE_TTL_MS) {
+        if (!forceRefresh && !isPartial && cached && Date.now() - cached.ts < LOOKUP_CACHE_TTL_MS) {
           return sendJson(res, 200, cached.payload);
         }
 
@@ -861,12 +1154,41 @@ export function createBrandMiddleware() {
           locationLabel,
           sectorName,
           sectorNaf,
+          onlyFields,
+          existingData,
+          excludedValues,
         });
-        lookupCache.set(cacheKey, { ts: Date.now(), payload });
+        if (!isPartial) {
+          lookupCache.set(cacheKey, { ts: Date.now(), payload });
+        }
         return sendJson(res, 200, payload);
       } catch (err) {
         return sendJson(res, 500, {
           error: err?.message || 'Erreur lors de la recherche Brave.',
+        });
+      }
+    }
+
+    // 1b. Vérification par modèle d'aide à la décision (OpenRouter Decisions liquid/d1.3-ultra)
+    if (pathname === '/api/brand-verify') {
+      if (req.method !== 'POST') {
+        return sendJson(res, 405, { error: 'Méthode non autorisée. Utilisez POST.' });
+      }
+      try {
+        const body = await readJsonBody(req);
+        const payload = await verifyBrandWithDecisionModel({
+          query: body.query,
+          location: body.location,
+          sectorName: body.sectorName,
+          sectorNaf: body.sectorNaf,
+          data: body.data || {},
+          screenshotDataUrl: body.screenshotDataUrl || '',
+          onlyFields: Array.isArray(body.onlyFields) ? body.onlyFields : [],
+        });
+        return sendJson(res, 200, payload);
+      } catch (err) {
+        return sendJson(res, 500, {
+          error: err?.message || 'Erreur lors de la vérification IA (aide à la décision).',
         });
       }
     }

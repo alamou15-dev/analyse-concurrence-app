@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  CheckCircle2,
   ExternalLink,
   Globe,
   Loader2,
@@ -9,6 +10,7 @@ import {
   ShieldCheck,
   TriangleAlert,
   X,
+  XCircle,
 } from 'lucide-react';
 
 const FIELD_DEFS = [
@@ -56,7 +58,6 @@ export default function BrandValidationModal({
   const [sourceMode, setSourceMode] = useState('');
   const [resolvedLocation, setResolvedLocation] = useState('');
   const [fields, setFields] = useState({});
-  const [checked, setChecked] = useState({});
   const [description, setDescription] = useState('');
   const [logoFailed, setLogoFailed] = useState(false);
 
@@ -65,9 +66,17 @@ export default function BrandValidationModal({
   const [screenshotLoading, setScreenshotLoading] = useState(false);
   const [screenshotError, setScreenshotError] = useState('');
 
-  const [showRefine, setShowRefine] = useState(false);
-  const [refinementHint, setRefinementHint] = useState('');
+  // Résultat du modèle d'aide à la décision (liquid/d1.3-ultra)
+  const [verifyLoading, setVerifyLoading] = useState(false);
+  const [verifyingKeys, setVerifyingKeys] = useState([]);
+  const [verifyError, setVerifyError] = useState('');
+  const [verdicts, setVerdicts] = useState({}); // { [fieldKey]: { valid: boolean, score: number } }
+  const [verifyModel, setVerifyModel] = useState('');
+
   const [activeQuery, setActiveQuery] = useState('');
+  const [refiningFieldKey, setRefiningFieldKey] = useState(null);
+  const [fieldRefineHint, setFieldRefineHint] = useState('');
+  const [rejectedByField, setRejectedByField] = useState({});
 
   const domain = useMemo(
     () => extractDomainClient(fields.site_entreprise || ''),
@@ -76,18 +85,88 @@ export default function BrandValidationModal({
 
   const hunterLogoSrc = domain ? `/api/hunter-logo?domain=${encodeURIComponent(domain)}` : '';
 
-  const checkedCount = useMemo(
-    () => FIELD_DEFS.filter((f) => checked[f.key] && String(fields[f.key] || '').trim() !== '').length,
-    [checked, fields]
-  );
-
-  const allSelectableFilled = useMemo(
+  const filledFields = useMemo(
     () => FIELD_DEFS.filter((f) => String(fields[f.key] || '').trim() !== ''),
     [fields]
   );
 
-  const allFilledChecked =
-    allSelectableFilled.length > 0 && checkedCount === allSelectableFilled.length;
+  const stats = useMemo(() => {
+    let validCount = 0;
+    let invalidCount = 0;
+    for (const def of filledFields) {
+      const v = verdicts[def.key];
+      if (!v) continue;
+      if (v.valid) validCount += 1;
+      else invalidCount += 1;
+    }
+    return { validCount, invalidCount, total: filledFields.length };
+  }, [filledFields, verdicts]);
+
+  const SOCIAL_KEYS = new Set(['facebook', 'instagram', 'x', 'tiktok']);
+  const hasInvalidRequired = filledFields.some(
+    (f) => !SOCIAL_KEYS.has(f.key) && verdicts[f.key]?.valid === false
+  );
+  const invalidSocialCount = filledFields.filter(
+    (f) => SOCIAL_KEYS.has(f.key) && verdicts[f.key]?.valid === false
+  ).length;
+  const canValidate =
+    !lookupLoading &&
+    !verifyLoading &&
+    stats.total > 0 &&
+    !hasInvalidRequired &&
+    !verifyError;
+
+  const runDecisionVerify = async (
+    dataToVerify,
+    { screenshot = '', targetQuery, targetLocation, onlyFields = [] } = {}
+  ) => {
+    const cleanData = {};
+    for (const def of FIELD_DEFS) {
+      const val = String(dataToVerify?.[def.key] || '').trim();
+      if (val) cleanData[def.key] = val;
+    }
+    if (Object.keys(cleanData).length === 0) {
+      if (onlyFields.length === 0) setVerdicts({});
+      return;
+    }
+
+    setVerifyLoading(true);
+    setVerifyingKeys(
+      onlyFields.length > 0 ? onlyFields : Object.keys(cleanData)
+    );
+    setVerifyError('');
+    try {
+      const res = await fetch('/api/brand-verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: targetQuery ?? activeQuery ?? query,
+          location: targetLocation ?? resolvedLocation ?? locationLabel,
+          sectorName,
+          sectorNaf,
+          data: cleanData,
+          screenshotDataUrl: screenshot || '',
+          onlyFields,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || `Erreur vérification IA (HTTP ${res.status})`);
+      }
+      if (onlyFields.length > 0) {
+        setVerdicts((prev) => ({ ...prev, ...(payload.results || {}) }));
+      } else {
+        setVerdicts(payload.results || {});
+      }
+      setVerifyModel(payload.model || 'liquid/d1.3-ultra');
+    } catch (err) {
+      setVerifyError(err?.message || 'Impossible de lancer le modèle d’aide à la décision.');
+      if (onlyFields.length === 0) setVerdicts({});
+    } finally {
+      setVerifyLoading(false);
+      setVerifyingKeys([]);
+    }
+  };
 
   const fetchScreenshot = async (targetSiteUrl, { refresh = false } = {}) => {
     const cleaned = String(targetSiteUrl || '').trim();
@@ -95,7 +174,7 @@ export default function BrandValidationModal({
       setScreenshotUrl('');
       setScreenshotTitle('');
       setScreenshotError('');
-      return;
+      return '';
     }
 
     setScreenshotLoading(true);
@@ -108,27 +187,45 @@ export default function BrandValidationModal({
       if (!res.ok) {
         throw new Error(payload?.error || `Erreur capture (HTTP ${res.status})`);
       }
-      setScreenshotUrl(payload.imageDataUrl || '');
+      const dataUrl = payload.imageDataUrl || '';
+      setScreenshotUrl(dataUrl);
       setScreenshotTitle(payload.title || cleaned);
+      return dataUrl;
     } catch (err) {
       setScreenshotUrl('');
       setScreenshotTitle('');
       setScreenshotError(err?.message || 'Impossible de capturer la page d’accueil.');
+      return '';
     } finally {
       setScreenshotLoading(false);
     }
   };
 
-  const runBrandLookup = async ({ refresh = false, customQuery } = {}) => {
+  const runBrandLookup = async ({
+    refresh = false,
+    customQuery,
+    onlyFields = [],
+    excludedValues = {},
+  } = {}) => {
     const trimmed = String(customQuery ?? query ?? '').trim();
     if (!trimmed) return;
 
+    const isPartial = onlyFields.length > 0;
     setActiveQuery(trimmed);
-    setLookupLoading(true);
     setLookupError('');
-    setLogoFailed(false);
-    setScreenshotUrl('');
-    setScreenshotError('');
+    setVerifyError('');
+
+    if (!isPartial) {
+      setLookupLoading(true);
+      setLogoFailed(false);
+      setScreenshotUrl('');
+      setScreenshotError('');
+      setVerdicts({});
+      setRejectedByField({});
+    } else {
+      setVerifyLoading(true);
+      setVerifyingKeys(onlyFields);
+    }
 
     try {
       const res = await fetch('/api/brand-lookup', {
@@ -142,6 +239,9 @@ export default function BrandValidationModal({
           sectorName,
           sectorNaf,
           refresh,
+          onlyFields,
+          existingData: isPartial ? fields : undefined,
+          excludedValues: isPartial ? excludedValues : undefined,
         }),
       });
       const payload = await res.json().catch(() => ({}));
@@ -150,35 +250,62 @@ export default function BrandValidationModal({
       }
 
       const data = payload.data || {};
-      const nextFields = {};
-      const nextChecked = {};
+      const nextFields = isPartial ? { ...fields } : {};
+      const legalKeys = ['nom_entreprise', 'siret', 'siren', 'adresse', 'code_naf'];
+      const legalChanged =
+        isPartial &&
+        onlyFields.some((k) => legalKeys.includes(k)) &&
+        String(data.siret || '').trim() !== String(fields.siret || '').trim();
+      const keysToSync = isPartial
+        ? legalChanged
+          ? Array.from(new Set([...onlyFields, ...legalKeys]))
+          : onlyFields
+        : FIELD_DEFS.map((d) => d.key);
+
       for (const def of FIELD_DEFS) {
-        const val = String(data[def.key] || '').trim();
-        nextFields[def.key] = val;
-        nextChecked[def.key] = Boolean(val);
+        if (!isPartial || keysToSync.includes(def.key)) {
+          nextFields[def.key] = String(data[def.key] || '').trim();
+        }
       }
 
+      const nextLocation = payload.location || resolvedLocation || locationLabel || '';
       setFields(nextFields);
-      setChecked(nextChecked);
-      setDescription(String(data.description || '').trim());
-      setSourceMode(payload.sourceMode || 'brave');
-      setResolvedLocation(payload.location || locationLabel || '');
-
-      if (nextFields.site_entreprise) {
-        fetchScreenshot(nextFields.site_entreprise);
+      if (!isPartial) {
+        setDescription(String(data.description || '').trim());
+        setSourceMode(payload.sourceMode || 'brave');
+        setResolvedLocation(nextLocation);
+        setLookupLoading(false);
       }
+
+      // Capture Selenium uniquement lors du chargement initial ou si le site officiel est relancé
+      let shotDataUrl = screenshotUrl;
+      if (!isPartial || onlyFields.includes('site_entreprise')) {
+        if (nextFields.site_entreprise) {
+          shotDataUrl = await fetchScreenshot(nextFields.site_entreprise, { refresh: isPartial });
+        } else {
+          shotDataUrl = '';
+        }
+      }
+
+      await runDecisionVerify(nextFields, {
+        screenshot: shotDataUrl,
+        targetQuery: trimmed,
+        targetLocation: nextLocation,
+        onlyFields: isPartial ? keysToSync : [],
+      });
     } catch (err) {
       setLookupError(err?.message || 'Impossible de récupérer les informations via Brave.');
-    } finally {
       setLookupLoading(false);
+      setVerifyLoading(false);
+      setVerifyingKeys([]);
     }
   };
 
   // Déclenche la recherche dès l'ouverture de la modale
   useEffect(() => {
     if (!isOpen) return;
-    setShowRefine(false);
-    setRefinementHint('');
+    setRefiningFieldKey(null);
+    setFieldRefineHint('');
     runBrandLookup({ customQuery: query });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, query]);
@@ -207,33 +334,43 @@ export default function BrandValidationModal({
 
   if (!isOpen) return null;
 
-  const handleToggleAll = () => {
-    const shouldCheck = checkedCount < allSelectableFilled.length;
-    const next = { ...checked };
-    for (const def of FIELD_DEFS) {
-      if (String(fields[def.key] || '').trim() !== '') {
-        next[def.key] = shouldCheck;
-      }
-    }
-    setChecked(next);
-  };
-
   const handleFieldChange = (key, value) => {
     setFields((prev) => ({ ...prev, [key]: value }));
-    if (value.trim() !== '') {
-      setChecked((prev) => ({ ...prev, [key]: true }));
-    }
+    // Si l'utilisateur corrige un champ, son ancien verdict n'est plus valable
+    setVerdicts((prev) => {
+      if (!prev[key]) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
   };
 
-  const handleRefineSubmit = () => {
-    const hint = refinementHint.trim();
-    if (!hint) return;
+  const handleFieldRefineSubmit = (fieldKey) => {
+    const hint = fieldRefineHint.trim();
     const base = String(query || '').trim();
-    const combined = base.toLowerCase().includes(hint.toLowerCase())
-      ? base
-      : `${base} ${hint}`;
-    setShowRefine(false);
-    runBrandLookup({ refresh: true, customQuery: combined });
+    const combined =
+      hint && !base.toLowerCase().includes(hint.toLowerCase())
+        ? `${base} ${hint}`
+        : base;
+
+    // Ajoute la valeur actuelle aux valeurs rejetées pour que "Relancer" propose une alternative différente
+    const currentVal = String(fields[fieldKey] || '').trim();
+    const prevRejected = Array.isArray(rejectedByField[fieldKey]) ? rejectedByField[fieldKey] : [];
+    const nextRejectedList =
+      currentVal && !prevRejected.includes(currentVal)
+        ? [...prevRejected, currentVal]
+        : prevRejected;
+    const nextRejected = { ...rejectedByField, [fieldKey]: nextRejectedList };
+    setRejectedByField(nextRejected);
+
+    setRefiningFieldKey(null);
+    setFieldRefineHint('');
+    runBrandLookup({
+      refresh: true,
+      customQuery: combined,
+      onlyFields: [fieldKey],
+      excludedValues: { [fieldKey]: nextRejectedList },
+    });
   };
 
   const handleSubmit = (e) => {
@@ -241,9 +378,9 @@ export default function BrandValidationModal({
     const validatedData = {};
     for (const def of FIELD_DEFS) {
       const value = String(fields[def.key] || '').trim();
-      if (checked[def.key] && value) {
-        validatedData[def.key] = value;
-      }
+      // On n'envoie pas les réseaux sociaux explicitement marqués invalides (rouges)
+      if (SOCIAL_KEYS.has(def.key) && verdicts[def.key]?.valid === false) continue;
+      if (value) validatedData[def.key] = value;
     }
     onValidate?.({
       query: activeQuery || query,
@@ -251,6 +388,7 @@ export default function BrandValidationModal({
       logoUrl: !logoFailed && hunterLogoSrc ? hunterLogoSrc : '',
       screenshotUrl,
       data: validatedData,
+      verdicts,
     });
   };
 
@@ -323,7 +461,7 @@ export default function BrandValidationModal({
                 <div>
                   <p className="brand-modal__state-title">Recherche en cours via l’API Brave…</p>
                   <p className="brand-modal__state-desc">
-                    Extraction du SIRET, du site officiel et des réseaux sociaux pour « {query} ».
+                    Extraction du SIRET, du site officiel et des réseaux sociaux pour « {activeQuery || query} ».
                   </p>
                 </div>
               </div>
@@ -356,8 +494,13 @@ export default function BrandValidationModal({
                       <button
                         type="button"
                         className="btn btn--secondaire"
-                        onClick={() => fetchScreenshot(fields.site_entreprise, { refresh: true })}
-                        disabled={screenshotLoading}
+                        onClick={async () => {
+                          const shot = await fetchScreenshot(fields.site_entreprise, { refresh: true });
+                          if (shot) {
+                            await runDecisionVerify(fields, { screenshot: shot });
+                          }
+                        }}
+                        disabled={screenshotLoading || verifyLoading}
                       >
                         <RotateCcw size={12} />
                         Recapturer
@@ -401,24 +544,51 @@ export default function BrandValidationModal({
                   )}
                 </section>
 
-                {/* Colonne droite : Checkboxes de validation */}
-                <section className="brand-modal__fields" aria-label="Données à valider">
+                {/* Colonne droite : Vérification IA (vert = valide, rouge = faux) */}
+                <section className="brand-modal__fields" aria-label="Vérification des données">
                   <div className="brand-modal__fields-bar">
                     <span className="brand-modal__section-label">
                       <ShieldCheck size={14} />
-                      Cochez les informations exactes
+                      {verifyLoading
+                        ? 'Analyse d’aide à la décision en cours…'
+                        : verifyModel
+                          ? `Vérification IA (${verifyModel})`
+                          : 'Vérification automatique'}
                     </span>
                     <button
                       type="button"
-                      className="lien"
-                      onClick={handleToggleAll}
-                      disabled={allSelectableFilled.length === 0}
+                      className="btn btn--secondaire"
+                      onClick={() => {
+                        const pendingOrInvalid = filledFields
+                          .filter((f) => verdicts[f.key]?.valid !== true)
+                          .map((f) => f.key);
+                        if (pendingOrInvalid.length > 0) {
+                          runDecisionVerify(fields, {
+                            screenshot: screenshotUrl,
+                            onlyFields: pendingOrInvalid,
+                          });
+                        }
+                      }}
+                      disabled={
+                        verifyLoading ||
+                        filledFields.every((f) => verdicts[f.key]?.valid === true)
+                      }
                     >
-                      {checkedCount < allSelectableFilled.length
-                        ? 'Tout cocher'
-                        : 'Tout décocher'}
+                      {verifyLoading ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <RotateCcw size={12} />
+                      )}
+                      Revérifier
                     </button>
                   </div>
+
+                  {verifyError && (
+                    <div role="alert" className="brand-modal__state brand-modal__state--error" style={{ padding: '8px 10px' }}>
+                      <TriangleAlert size={15} style={{ color: 'var(--danger)' }} />
+                      <span style={{ fontSize: 12.5 }}>{verifyError}</span>
+                    </div>
+                  )}
 
                   <div className="brand-modal__group">
                     <h3 className="brand-modal__group-title">Identité légale</h3>
@@ -427,10 +597,16 @@ export default function BrandValidationModal({
                         key={def.key}
                         def={def}
                         value={fields[def.key] || ''}
-                        isChecked={Boolean(checked[def.key])}
-                        onToggle={() =>
-                          setChecked((prev) => ({ ...prev, [def.key]: !prev[def.key] }))
-                        }
+                        verdict={verdicts[def.key]}
+                        isVerifying={verifyingKeys.includes(def.key)}
+                        isRefining={refiningFieldKey === def.key}
+                        refineHint={refiningFieldKey === def.key ? fieldRefineHint : ''}
+                        onToggleRefine={() => {
+                          setFieldRefineHint('');
+                          setRefiningFieldKey((prev) => (prev === def.key ? null : def.key));
+                        }}
+                        onRefineHintChange={setFieldRefineHint}
+                        onRefineSubmit={() => handleFieldRefineSubmit(def.key)}
                         onChange={(val) => handleFieldChange(def.key, val)}
                       />
                     ))}
@@ -443,10 +619,16 @@ export default function BrandValidationModal({
                         key={def.key}
                         def={def}
                         value={fields[def.key] || ''}
-                        isChecked={Boolean(checked[def.key])}
-                        onToggle={() =>
-                          setChecked((prev) => ({ ...prev, [def.key]: !prev[def.key] }))
-                        }
+                        verdict={verdicts[def.key]}
+                        isVerifying={verifyingKeys.includes(def.key)}
+                        isRefining={refiningFieldKey === def.key}
+                        refineHint={refiningFieldKey === def.key ? fieldRefineHint : ''}
+                        onToggleRefine={() => {
+                          setFieldRefineHint('');
+                          setRefiningFieldKey((prev) => (prev === def.key ? null : def.key));
+                        }}
+                        onRefineHintChange={setFieldRefineHint}
+                        onRefineSubmit={() => handleFieldRefineSubmit(def.key)}
                         onChange={(val) => handleFieldChange(def.key, val)}
                       />
                     ))}
@@ -456,72 +638,40 @@ export default function BrandValidationModal({
             )}
           </div>
 
-          {/* Panneau de précision si ce n'est pas la bonne enseigne */}
-          {showRefine && !lookupLoading && (
-            <div className="brand-modal__refine">
-              <p className="brand-modal__refine-title">
-                Ce n’est pas la bonne enseigne ? Ajoutez une précision pour mieux la cibler :
-              </p>
-              <div className="flex items-center gap-2 flex-wrap">
-                <input
-                  type="text"
-                  value={refinementHint}
-                  onChange={(e) => setRefinementHint(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleRefineSubmit();
-                    }
-                  }}
-                  placeholder="Ex : ville, code postal, rue, activité, SIRET..."
-                  className="champ flex-1"
-                  style={{ minWidth: 220 }}
-                  autoFocus
-                />
-                <button
-                  type="button"
-                  className="btn brand-modal__submit"
-                  onClick={handleRefineSubmit}
-                  disabled={!refinementHint.trim()}
-                >
-                  <RotateCcw size={14} />
-                  Relancer la recherche
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* Pied */}
           <footer className="brand-modal__footer">
             <span className="brand-modal__counter">
-              <strong>{checkedCount}</strong> / <strong>{allSelectableFilled.length}</strong> champ(s) confirmé(s)
-              {!lookupLoading && allSelectableFilled.length > 0 && !allFilledChecked && (
-                <span style={{ color: 'var(--warning)', marginLeft: 8 }}>
-                  • Cochez tous les champs pour valider
+              {verifyLoading ? (
+                <span>Vérification IA en cours…</span>
+              ) : hasInvalidRequired ? (
+                <span style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                  {stats.invalidCount} champ(s) invalide(s) en rouge • {stats.validCount} valide(s)
                 </span>
+              ) : invalidSocialCount > 0 ? (
+                <span style={{ color: 'var(--warning)', fontWeight: 600 }}>
+                  {invalidSocialCount} réseau(x) invalide(s) ignoré(s) • Vous pouvez ouvrir la fiche
+                </span>
+              ) : stats.validCount > 0 ? (
+                <span style={{ color: 'var(--success)', fontWeight: 600 }}>
+                  {stats.validCount} / {stats.total} champ(s) validé(s) en vert
+                </span>
+              ) : (
+                <span><strong>{stats.total}</strong> champ(s) détecté(s)</span>
               )}
             </span>
             <div className="brand-modal__actions">
-              <button
-                type="button"
-                className="btn btn--secondaire"
-                onClick={() => setShowRefine((prev) => !prev)}
-                disabled={lookupLoading}
-              >
-                Pas la bonne enseigne ?
-              </button>
               <button type="button" className="btn" onClick={onClose}>
                 Annuler
               </button>
               <button
                 type="submit"
                 className="btn brand-modal__submit"
-                disabled={lookupLoading || !allFilledChecked}
+                disabled={!canValidate}
               >
                 <Check size={15} />
-                {(checked.siret && fields.siret?.trim()) || (checked.siren && fields.siren?.trim())
+                {fields.siret?.trim() || fields.siren?.trim()
                   ? 'Valider et ouvrir la fiche'
-                  : 'Valider la sélection'}
+                  : 'Valider'}
               </button>
             </div>
           </footer>
@@ -531,24 +681,72 @@ export default function BrandValidationModal({
   );
 }
 
-function FieldRow({ def, value, isChecked, onToggle, onChange }) {
+function FieldRow({
+  def,
+  value,
+  verdict,
+  isVerifying,
+  isRefining,
+  refineHint,
+  onToggleRefine,
+  onRefineHintChange,
+  onRefineSubmit,
+  onChange,
+}) {
   const inputId = useId();
   const hasValue = value.trim() !== '';
 
+  const stateClass = !hasValue
+    ? ''
+    : verdict?.valid === true
+      ? ' is-valid'
+      : verdict?.valid === false
+        ? ' is-invalid'
+        : '';
+
+  const pct =
+    verdict && typeof verdict.score === 'number'
+      ? `${Math.round(verdict.score * 100)} %`
+      : null;
+
   return (
-    <div className={`brand-field${isChecked && hasValue ? ' is-checked' : ''}`}>
-      <input
-        id={`${inputId}-cb`}
-        type="checkbox"
-        checked={isChecked}
-        onChange={onToggle}
-        className="brand-field__checkbox"
-        aria-label={`Valider ${def.label}`}
-      />
+    <div className={`brand-field${stateClass}`}>
+      <span className="brand-field__icon" aria-hidden="true">
+        {isVerifying ? (
+          <Loader2 size={14} className="animate-spin brand-field__icon--pending" />
+        ) : verdict?.valid === true ? (
+          <CheckCircle2 size={16} className="brand-field__icon--valid" />
+        ) : verdict?.valid === false ? (
+          <XCircle size={16} className="brand-field__icon--invalid" />
+        ) : null}
+      </span>
       <div className="brand-field__content">
-        <label htmlFor={inputId} className="brand-field__label">
-          {def.label}
-        </label>
+        <div className="brand-field__head">
+          <label htmlFor={inputId} className="brand-field__label">
+            {def.label}
+          </label>
+          <div className="brand-field__meta">
+            {verdict && pct && hasValue && (
+              <span
+                className={`brand-field__score ${verdict.valid ? 'brand-field__score--valid' : 'brand-field__score--invalid'
+                  }`}
+              >
+                {verdict.valid ? `Valide (${pct})` : `Invalide (${pct})`}
+              </span>
+            )}
+            {verdict?.valid === false && hasValue && (
+              <button
+                type="button"
+                className="brand-field__retry"
+                onClick={onToggleRefine}
+                disabled={isVerifying}
+              >
+                <RotateCcw size={11} />
+                Relancer
+              </button>
+            )}
+          </div>
+        </div>
         <div className="brand-field__input-wrap">
           <input
             id={inputId}
@@ -571,6 +769,34 @@ function FieldRow({ def, value, isChecked, onToggle, onChange }) {
             </a>
           )}
         </div>
+        {isRefining && (
+          <div className="brand-field__refine">
+            <input
+              type="text"
+              value={refineHint}
+              onChange={(e) => onRefineHintChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onRefineSubmit();
+                }
+              }}
+              placeholder={`Précision pour ${def.label} (ville, adresse, mot-clé...)`}
+              className="champ brand-field__input"
+              autoFocus
+            />
+            <button
+              type="button"
+              className="btn brand-modal__submit"
+              style={{ height: 30, padding: '0 10px', fontSize: 12 }}
+              onClick={onRefineSubmit}
+              disabled={isVerifying}
+            >
+              <RotateCcw size={12} />
+              Relancer
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

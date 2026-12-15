@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@astrojs/react": "^7.1.9",
+    "@openrouter/sdk": "^1.5.233",
     "@tailwindcss/vite": "^4.3.5",
     "apify-client": "^2.26.1",
     "astro": "^7.4.14",

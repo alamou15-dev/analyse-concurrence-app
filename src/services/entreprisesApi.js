@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { calculateHaversineDistance } from '../utils/geo.js';
 import { computeThreatScore } from '../utils/threat.js';
+import { NAF_SECTORS } from '../data/nafSectors.js';
 
 export const SECTORS = [
   { id: 'restauration', name: 'Restauration', naf: '56.10A,56.10C' },
@@ -11,6 +12,12 @@ export const SECTORS = [
   { id: 'commerce', name: 'Commerce alimentaire', naf: '47.11B' },
   { id: 'pharmacie', name: 'Pharmacie & Santé', naf: '47.73Z' },
 ];
+
+export const ALL_SECTORS = [...SECTORS, ...NAF_SECTORS];
+
+export function findSectorById(sectorId) {
+  return ALL_SECTORS.find((s) => s.id === sectorId) || SECTORS[0];
+}
 
 const WORKFORCE_LABELS = {
   NN: 'Non renseigné',
@@ -144,7 +151,7 @@ export async function fetchNearbyCompetitors({
   page = 1,
   signal,
 }) {
-  const sector = SECTORS.find((s) => s.id === sectorId) || SECTORS[0];
+  const sector = findSectorById(sectorId);
   const radiusKm = Number((radiusMeters / 1000).toFixed(2));
 
   try {
@@ -190,7 +197,7 @@ export async function searchCompetitorsByName({
   sectorId,
   signal,
 }) {
-  const sector = SECTORS.find((s) => s.id === sectorId) || SECTORS[0];
+  const sector = findSectorById(sectorId);
   let res;
   try {
     res = await axios.get('https://recherche-entreprises.api.gouv.fr/search', {

@@ -1,5 +1,7 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+dotenv.config({ path: new URL('../../.env', import.meta.url) });
 import axios from 'axios';
+import { pathToFileURL } from 'url';
 
 // Créez une instance préconfigurée pour l'API Sirene
 const inseeApi = axios.create({
@@ -12,7 +14,7 @@ const inseeApi = axios.create({
 });
 
 // Exemple 1 : Consulter une entreprise par son numéro SIREN (9 chiffres)
-async function getEntrepriseParSiren(siren) {
+export async function getEntrepriseParSiren(siren) {
     try {
         const response = await inseeApi.get(`/siren/${siren}`);
         const uniteLegale = response.data.uniteLegale;
@@ -25,8 +27,35 @@ async function getEntrepriseParSiren(siren) {
     }
 }
 
+// Exemple 1 bis : Consulter un établissement par son numéro SIRET (14 chiffres)
+export async function getEtablissementParSiret(siret) {
+    try {
+        const response = await inseeApi.get(`/siret/${siret}`);
+        return response.data.etablissement;
+    } catch (error) {
+        gererErreurInsee(error);
+        return null;
+    }
+}
+
+// Exemple 1 ter : Lister les établissements d'une entreprise par son SIREN
+export async function getEtablissementsParSiren(siren, nombre = 10) {
+    try {
+        const response = await inseeApi.get('/siret', {
+            params: {
+                q: `siren:${siren}`,
+                nombre,
+            },
+        });
+        return response.data.etablissements || [];
+    } catch (error) {
+        gererErreurInsee(error);
+        return [];
+    }
+}
+
 // Exemple 2 : Recherche multicritère sur les établissements (SIRET)
-async function rechercherEtablissements(codePostal, codeApe) {
+export async function rechercherEtablissements(codePostal, codeApe) {
     try {
         const response = await inseeApi.get('/siret', {
             params: {
@@ -37,6 +66,23 @@ async function rechercherEtablissements(codePostal, codeApe) {
         return response.data.etablissements;
     } catch (error) {
         gererErreurInsee(error);
+    }
+}
+
+// Exemple 3 : Rechercher des établissements par nom d'entreprise ou enseigne
+export async function rechercherEntreprisesParNom(nomEntreprise, nombre = 10) {
+    const cleanName = nomEntreprise.replace(/"/g, '\\"');
+    try {
+        const response = await inseeApi.get('/siret', {
+            params: {
+                q: `denominationUniteLegale:"${cleanName}" OR periode(enseigne1Etablissement:"${cleanName}")`,
+                nombre,
+            },
+        });
+        return response.data.etablissements || [];
+    } catch (error) {
+        gererErreurInsee(error);
+        return [];
     }
 }
 
@@ -58,5 +104,7 @@ function gererErreurInsee(error) {
     }
 }
 
-// Exécution
-await getEntrepriseParSiren('552032534');
+// Exécution directe uniquement via le terminal
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    await getEntrepriseParSiren('552032534');
+}

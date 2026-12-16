@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { pathToFileURL } from 'url';
 
 // Instance préconfigurée pour l'API BODACC
 const bodaccApi = axios.create({
@@ -10,7 +11,7 @@ const bodaccApi = axios.create({
 });
 
 // Exemple 1 : Récupérer les annonces d'une entreprise via son numéro SIREN
-async function getAnnoncesParSiren(siren) {
+export async function getAnnoncesParSiren(siren) {
     try {
         const response = await bodaccApi.get('/records', {
             params: {
@@ -29,7 +30,7 @@ async function getAnnoncesParSiren(siren) {
 }
 
 // Exemple 2 : Filtrer par type d'avis, département et date
-async function rechercherProceduresCollectives(departement, dateDebut) {
+export async function rechercherProceduresCollectives(departement, dateDebut) {
     try {
         const response = await bodaccApi.get('/records', {
             params: {
@@ -45,6 +46,24 @@ async function rechercherProceduresCollectives(departement, dateDebut) {
     }
 }
 
+// Exemple 3 : Rechercher des annonces par nom d'entreprise
+export async function rechercherAnnoncesParNom(nomEntreprise, limit = 10) {
+    try {
+        const response = await bodaccApi.get('/records', {
+            params: {
+                where: `search("${nomEntreprise.replace(/"/g, '\\"')}")`,
+                order_by: 'dateparution DESC',
+                limit,
+            },
+        });
+
+        return response.data.results;
+    } catch (error) {
+        gererErreurBodacc(error);
+        return [];
+    }
+}
+
 // Gestion des erreurs
 function gererErreurBodacc(error) {
     if (error.response) {
@@ -54,6 +73,8 @@ function gererErreurBodacc(error) {
     }
 }
 
-// Exécution
-const annonces = await getAnnoncesParSiren('552032534');
-console.log(annonces);
+// Exécution directe uniquement via le terminal
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const annonces = await getAnnoncesParSiren('552032534');
+    console.log(annonces);
+}

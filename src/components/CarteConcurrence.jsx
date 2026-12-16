@@ -207,7 +207,7 @@ export default function CarteConcurrence({
       }).addTo(map);
     }
 
-    map.panTo(targetCoords, { animate: true });
+    map.fitBounds(radiusCircleRef.current.getBounds(), { padding: [28, 28], animate: true });
   }, [targetCoords, radius]);
 
   // 4. Marqueurs personnalisés (L.divIcon) colorés selon la menace + popups

@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { lookupBrandAgent } from '../api/test_deepseek.js';
 import axios from 'axios';
 import { Builder } from 'selenium-webdriver';
 import chrome from 'selenium-webdriver/chrome.js';
@@ -1147,17 +1148,20 @@ export function createBrandMiddleware() {
           return sendJson(res, 200, cached.payload);
         }
 
-        const payload = await lookupBrandWithBrave({
+        const data = await lookupBrandAgent({
           query,
-          lat,
-          lng,
           locationLabel,
           sectorName,
           sectorNaf,
           onlyFields,
-          existingData,
+          existingData: existingData || {},
           excludedValues,
         });
+        const payload = {
+          data,
+          location: locationLabel || '',
+          sourceMode: 'brave+openrouter',
+        };
         if (!isPartial) {
           lookupCache.set(cacheKey, { ts: Date.now(), payload });
         }

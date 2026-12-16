@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, LocateFixed, Map as MapIcon, BarChart3, Users, Loader2, RotateCcw, Search, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { searchAddresses } from '../services/apiClient.js';
-import { fetchNearbyCompetitors, SECTORS } from '../services/entreprisesApi.js';
+import { fetchNearbyCompetitors, findSectorById } from '../services/entreprisesApi.js';
+import SectorAutocomplete from './SectorAutocomplete.jsx';
 import { formatDistance, formatDensity } from '../utils/geo.js';
 import CarteConcurrence from './CarteConcurrence.jsx';
 import ThreatInfo from './ThreatInfo.jsx';
@@ -220,9 +221,9 @@ export default function ExplorerApp() {
     );
   }, [places, filterText]);
 
-  // KPIs calculés en temps réel
+  // KPIs calculés en temps réel à partir du total API (totalResults)
   const kpis = useMemo(() => {
-    const count = places.length;
+    const count = totalResults || places.length;
     const areaKm2 = Math.PI * Math.pow(radius / 1000, 2);
     const density = count / areaKm2;
     let saturation = 'Faible';
@@ -236,9 +237,9 @@ export default function ExplorerApp() {
     }
     const opportunity = Math.max(15, Math.min(95, 88 - Math.round(density * 3)));
     return { count, density, saturation, saturationKey, opportunity };
-  }, [places, radius]);
+  }, [totalResults, places.length, radius]);
 
-  const sectorNaf = (SECTORS.find((s) => s.id === sectorId) || SECTORS[0]).naf;
+  const sectorNaf = findSectorById(sectorId).naf;
   const zone = useZoneInsights({ lat: targetCoords[0], lng: targetCoords[1], naf: sectorNaf });
   // Pendant une panne, les indicateurs calculés sur 0 résultat seraient trompeurs.
   const showKpis = !apiError || apiError.partial;
@@ -377,19 +378,10 @@ export default function ExplorerApp() {
 
           <div className="flex flex-col lg:flex-row lg:items-center gap-2 min-w-0">
             <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0">
-              <label htmlFor="sector-select" className="sr-only">Secteur d'activité</label>
-              <select
-                id="sector-select"
-                value={sectorId}
-                onChange={(e) => setSectorId(e.target.value)}
-                className="champ basis-full lg:basis-auto lg:w-[222px]"
-              >
-                {SECTORS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.naf})
-                  </option>
-                ))}
-              </select>
+              <SectorAutocomplete
+                sectorId={sectorId}
+                onChange={setSectorId}
+              />
 
               <div
                 className="rayons basis-full lg:basis-auto"
@@ -888,7 +880,7 @@ export default function ExplorerApp() {
         query={filterText.trim()}
         targetCoords={targetCoords}
         locationLabel={addressQuery.trim()}
-        sectorName={(SECTORS.find((s) => s.id === sectorId) || SECTORS[0]).name}
+        sectorName={findSectorById(sectorId).name}
         sectorNaf={sectorNaf}
         onClose={() => setValidationModalOpen(false)}
         onValidate={(result) => {
@@ -897,6 +889,19 @@ export default function ExplorerApp() {
           const siret = (result?.data?.siret || '').replace(/\s+/g, '');
           const siren = (result?.data?.siren || '').replace(/\s+/g, '') || siret.slice(0, 9);
           if (siren) {
+            try {
+              sessionStorage.setItem(
+                `validatedBrand:${siren}`,
+                JSON.stringify({
+                  data: result?.data || {},
+                  logoUrl: result?.logoUrl || '',
+                  screenshotUrl: result?.screenshotUrl || '',
+                  verdicts: result?.verdicts || {},
+                })
+              );
+            } catch {
+              // Stockage session indisponible (navigation privée stricte, quota)
+            }
             const params = new URLSearchParams({ siren });
             if (siret) params.set('siret', siret);
             window.location.href = `/concurrent?${params.toString()}`;

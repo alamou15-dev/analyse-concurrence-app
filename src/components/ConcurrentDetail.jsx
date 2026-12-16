@@ -39,6 +39,7 @@ export default function ConcurrentDetail() {
   const [errorMsg, setErrorMsg] = useState('');
 
   const [socialData, setSocialData] = useState(null);
+  const [validatedBrand, setValidatedBrand] = useState(null);
   const [isSocialLoading, setIsSocialLoading] = useState(false);
   const [socialError, setSocialError] = useState('');
   const [activeNetwork, setActiveNetwork] = useState('all');
@@ -117,12 +118,33 @@ export default function ConcurrentDetail() {
     }
   };
 
-  // Chargement initial du cache local puis mise à jour temps réel via scrapper2.js
+  // Lecture prioritaire des données validées dans BrandValidationModal (sessionStorage) puis cache local
   useEffect(() => {
     if (!company) return;
     const controller = new AbortController();
 
-    async function loadSocials() {
+    try {
+      const raw = sessionStorage.getItem(`validatedBrand:${company.siren}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setValidatedBrand(parsed);
+          const d = parsed.data || {};
+          setSocialData((prev) => ({
+            ...prev,
+            siteWeb: d.site_entreprise || prev?.siteWeb || null,
+            urlInstagram: d.instagram || prev?.urlInstagram || null,
+            urlFacebook: d.facebook || prev?.urlFacebook || null,
+            urlX: d.x || prev?.urlX || null,
+            urlTiktok: d.tiktok || prev?.urlTiktok || null,
+          }));
+        }
+      }
+    } catch {
+      // sessionStorage indisponible ou JSON invalide
+    }
+
+    async function loadCachedSocials() {
       try {
         const cacheRes = await fetch('/data/resultats-entreprises.json', { signal: controller.signal });
         if (cacheRes.ok) {
@@ -134,17 +156,22 @@ export default function ConcurrentDetail() {
               (item) => item?.enseigne && upperName.includes(item.enseigne.toUpperCase())
             );
           if (matched && !controller.signal.aborted) {
-            setSocialData(matched);
+            setSocialData((prev) => ({
+              ...matched,
+              siteWeb: prev?.siteWeb || matched.siteWeb || null,
+              urlInstagram: prev?.urlInstagram || matched.urlInstagram || null,
+              urlFacebook: prev?.urlFacebook || matched.urlFacebook || null,
+              urlX: prev?.urlX || matched.urlX || null,
+              urlTiktok: prev?.urlTiktok || matched.urlTiktok || null,
+            }));
           }
         }
       } catch {
-        // Pas de cache local disponible, on passe directement au temps réel
+        // Pas de cache local disponible
       }
-
-      await fetchRealtimeSocials(company, { forceRefresh: false, signal: controller.signal });
     }
 
-    loadSocials();
+    loadCachedSocials();
     return () => controller.abort();
   }, [company]);
 
@@ -154,7 +181,12 @@ export default function ConcurrentDetail() {
 
   const latestFacebookPost = socialData?.latestFacebookPost || socialData?.facebookPosts?.[0] || null;
   const latestInstagramPost = socialData?.latestInstagramPost || null;
-  const officialSiteUrl = webEnrichment?.siteWeb || socialData?.siteWeb || null;
+  const validatedData = validatedBrand?.data || {};
+  const officialSiteUrl =
+    validatedData.site_entreprise || webEnrichment?.siteWeb || socialData?.siteWeb || null;
+  const validatedLogoUrl = validatedBrand?.logoUrl || '';
+  const instagramUrl = validatedData.instagram || socialData?.urlInstagram || null;
+  const facebookUrl = validatedData.facebook || socialData?.urlFacebook || null;
 
   // Mini-carte Leaflet pour localiser l'établissement
   useEffect(() => {
@@ -254,23 +286,37 @@ export default function ConcurrentDetail() {
             {/* 1. Identité & Données Légales */}
             <section className="bloc bloc--identite">
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="identite__badges">
-                    <span className={`badge ${company.etatAdministratif === 'A' ? 'badge--faible' : 'badge--eleve'}`}>
-                      {company.etatAdministratif === 'A' ? 'Établissement actif' : 'Fermé'}
-                    </span>
-                    <span className="pastille">
-                      NAF {company.activitePrincipale}
-                    </span>
-                  </div>
+                <div className="min-w-0 flex items-start gap-3">
+                  {validatedLogoUrl && (
+                    <img
+                      src={validatedLogoUrl}
+                      alt={`Logo ${company.nomComplet}`}
+                      className="w-12 h-12 object-contain shrink-0 border"
+                      style={{
+                        backgroundColor: 'var(--bg)',
+                        borderColor: 'var(--border)',
+                        borderRadius: 'var(--radius-sm)',
+                      }}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="identite__badges">
+                      <span className={`badge ${company.etatAdministratif === 'A' ? 'badge--faible' : 'badge--eleve'}`}>
+                        {company.etatAdministratif === 'A' ? 'Établissement actif' : 'Fermé'}
+                      </span>
+                      <span className="pastille">
+                        NAF {company.activitePrincipale}
+                      </span>
+                    </div>
 
-                  <h1 className="identite__nom">
-                    {company.nomComplet}
-                  </h1>
-                  <p className="identite__raison">
-                    Raison sociale : <strong>{company.raisonSociale}</strong>
-                    {company.sigle ? ` (${company.sigle})` : ''}
-                  </p>
+                    <h1 className="identite__nom">
+                      {company.nomComplet}
+                    </h1>
+                    <p className="identite__raison">
+                      Raison sociale : <strong>{company.raisonSociale}</strong>
+                      {company.sigle ? ` (${company.sigle})` : ''}
+                    </p>
+                  </div>
                 </div>
 
                 {officialSiteUrl ? (
@@ -590,9 +636,9 @@ export default function ConcurrentDetail() {
                   <div className="flex flex-col gap-2 min-w-0">
                     <div className="flex items-center justify-between gap-2 px-1">
                       <span className="pastille">Instagram</span>
-                      {socialData?.urlInstagram && (
+                      {instagramUrl && (
                         <a
-                          href={socialData.urlInstagram}
+                          href={instagramUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="lien-fiche inline-flex items-center gap-1"
@@ -606,7 +652,7 @@ export default function ConcurrentDetail() {
                     {latestInstagramPost ? (
                       <InstagramPostCard
                         post={latestInstagramPost}
-                        profileUrl={socialData?.urlInstagram}
+                        profileUrl={instagramUrl}
                       />
                     ) : isSocialLoading ? (
                       <div className="etat-chargement">
@@ -625,9 +671,9 @@ export default function ConcurrentDetail() {
                   <div className="flex flex-col gap-2 min-w-0">
                     <div className="flex items-center justify-between gap-2 px-1">
                       <span className="pastille">Facebook</span>
-                      {socialData?.urlFacebook && (
+                      {facebookUrl && (
                         <a
-                          href={socialData.urlFacebook}
+                          href={facebookUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="lien-fiche inline-flex items-center gap-1"
@@ -641,7 +687,7 @@ export default function ConcurrentDetail() {
                     {latestFacebookPost ? (
                       <FacebookPostCard
                         post={latestFacebookPost}
-                        profileUrl={socialData?.urlFacebook}
+                        profileUrl={facebookUrl}
                       />
                     ) : isSocialLoading ? (
                       <div className="etat-chargement">

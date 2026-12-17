@@ -1043,6 +1043,7 @@ export async function captureHomepageScreenshot(rawUrl) {
       '--ignore-certificate-errors',
       '--disable-blink-features=AutomationControlled',
       '--window-size=1280,800',
+      '--force-device-scale-factor=1',
       '--hide-scrollbars',
       '--lang=fr-FR',
       '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -1066,6 +1067,7 @@ export async function captureHomepageScreenshot(rawUrl) {
       await driver.executeScript('return document.readyState').catch(() => 'loading');
       await driver.sleep(1500);
       await dismissCookieBanners(driver);
+      await driver.executeScript('window.scrollTo(0, 0);').catch(() => {});
 
       const base64Png = await driver.takeScreenshot();
       if (!base64Png || base64Png.length < 100) {

@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { lookupBrandAgent } from '../api/test_deepseek.js';
 import axios from 'axios';
-import { Builder } from 'selenium-webdriver';
+import { Builder, By } from 'selenium-webdriver';
 import chrome from 'selenium-webdriver/chrome.js';
 import { OpenRouter } from '@openrouter/sdk';
 import { calculateHaversineDistance } from '../utils/geo.js';
@@ -829,6 +829,185 @@ ${JSON.stringify(socialSources)}
   };
 }
 
+const COOKIE_CMP_SELECTORS = [
+  '#didomi-notice-agree-button',
+  '#didomi-notice-disagree-button',
+  '.didomi-continue-without-agreeing',
+  '#onetrust-accept-btn-handler',
+  '#onetrust-reject-all-handler',
+  '#axeptio_btn_acceptAll',
+  'button[data-axeptio-action="accept"]',
+  '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll',
+  '#CybotCookiebotDialogBodyButtonAccept',
+  '#tarteaucitronAllAllowed',
+  '#tarteaucitronAllDenied2',
+  '.cmplz-accept',
+  '.cky-btn-accept',
+  '.qc-cmp2-summary-buttons button[mode="primary"]',
+  'button[data-testid="uc-accept-all-button"]',
+  '#uc-btn-accept-banner',
+  '.iubenda-cs-accept-btn',
+  '.osano-cm-accept-all',
+  '[data-cookiefirst-action="accept"]',
+  '.cc-accept',
+  '.cc-allow',
+  '.cc-dismiss',
+  '#cookie-accept',
+  '.js-cookie-accept',
+];
+
+const COOKIE_CONTAINER_HIDE_SELECTORS = [
+  '#didomi-host',
+  '#onetrust-consent-sdk',
+  '#axeptio_overlay',
+  '.axeptio_mount',
+  '#CybotCookiebotDialog',
+  '#CybotCookiebotDialogBodyUnderlay',
+  '#tarteaucitronRoot',
+  '#usercentrics-root',
+  '.qc-cmp2-container',
+  '.cky-consent-container',
+  '.cmplz-cookiebanner',
+  '#iubenda-cs-banner',
+  '.osano-cm-window',
+];
+
+/**
+ * Tente de fermer automatiquement les bandeaux cookies (CMP connues, Shadow DOM, iframes)
+ * puis masque en secours les overlays cookies persistants avant la capture.
+ */
+async function dismissCookieBanners(driver) {
+  const clickInCurrentContext = async () => {
+    return driver
+      .executeScript(
+        `
+        const knownSelectors = arguments[0];
+        const isVisible = (el) => {
+          if (!el || el.nodeType !== 1) return false;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        };
+
+        const collectRoots = (root, out = []) => {
+          out.push(root);
+          const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
+          for (const el of all) {
+            if (el.shadowRoot) collectRoots(el.shadowRoot, out);
+          }
+          return out;
+        };
+
+        const roots = collectRoots(document);
+
+        for (const root of roots) {
+          for (const sel of knownSelectors) {
+            let match = null;
+            try { match = root.querySelector(sel); } catch {}
+            if (match && isVisible(match)) {
+              match.click();
+              return true;
+            }
+          }
+        }
+
+        const containerPattern = /cookie|consent|rgpd|gdpr|confidentialit|traceur|privacy/i;
+        const acceptPattern = /^(tout accepter|accepter tout|accepter et continuer|accepter & fermer|accepter les cookies|accepter|j'accepte|continuer sans accepter|accept all|accept cookies|allow all|i agree|agree|got it|ok)$/i;
+
+        for (const root of roots) {
+          const candidates = root.querySelectorAll(
+            '[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="rgpd" i], [class*="rgpd" i], [id*="gdpr" i], [class*="gdpr" i], [role="dialog"], [aria-modal="true"]'
+          );
+          for (const box of candidates) {
+            if (!isVisible(box)) continue;
+            const boxMeta = (box.id || '') + ' ' + (typeof box.className === 'string' ? box.className : '') + ' ' + (box.innerText || '').slice(0, 400);
+            if (!containerPattern.test(boxMeta)) continue;
+
+            const buttons = box.querySelectorAll('button, a[role="button"], [role="button"], input[type="button"], input[type="submit"]');
+            for (const btn of buttons) {
+              if (!isVisible(btn)) continue;
+              const label = (btn.innerText || btn.value || btn.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim();
+              if (label && acceptPattern.test(label)) {
+                btn.click();
+                return true;
+              }
+            }
+          }
+        }
+        return false;
+        `,
+        COOKIE_CMP_SELECTORS
+      )
+      .catch(() => false);
+  };
+
+  let clicked = await clickInCurrentContext();
+
+  if (!clicked) {
+    const frames = await driver.findElements(By.css('iframe')).catch(() => []);
+    for (const frame of frames.slice(0, 6)) {
+      try {
+        const meta = await driver
+          .executeScript(
+            'return [arguments[0].id, arguments[0].name, arguments[0].title, arguments[0].src].join(" ");',
+            frame
+          )
+          .catch(() => '');
+        if (!/cookie|consent|cmp|sp_message|privacy|gdpr|rgpd|trustarc|didomi|axeptio|sourcepoint/i.test(meta)) {
+          continue;
+        }
+        await driver.switchTo().frame(frame);
+        clicked = await clickInCurrentContext();
+        if (clicked) break;
+      } catch {
+        // Ignorer les iframes cross-origin ou détachées
+      } finally {
+        await driver.switchTo().defaultContent().catch(() => {});
+      }
+    }
+  }
+
+  if (clicked) {
+    await driver.sleep(450);
+  }
+
+  // Repli : masquer les bannières/backdrops cookies qui seraient restés affichés et débloquer le scroll
+  await driver
+    .executeScript(
+      `
+      const hideSelectors = arguments[0];
+      for (const sel of hideSelectors) {
+        document.querySelectorAll(sel).forEach((el) => {
+          el.style.setProperty('display', 'none', 'important');
+          el.style.setProperty('visibility', 'hidden', 'important');
+        });
+      }
+
+      const cookieOverlayPattern = /cookie|consent|rgpd|gdpr|didomi|onetrust|axeptio|cookiebot|tarteaucitron|usercentrics/i;
+      document.querySelectorAll('div, section, aside').forEach((el) => {
+        const style = window.getComputedStyle(el);
+        if (style.position !== 'fixed' && style.position !== 'sticky') return;
+        const z = parseInt(style.zIndex, 10);
+        if (!Number.isFinite(z) || z < 100) return;
+        const meta = (el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '');
+        if (cookieOverlayPattern.test(meta)) {
+          el.style.setProperty('display', 'none', 'important');
+        }
+      });
+
+      if (window.getComputedStyle(document.documentElement).overflow === 'hidden') {
+        document.documentElement.style.setProperty('overflow', 'auto', 'important');
+      }
+      if (document.body && window.getComputedStyle(document.body).overflow === 'hidden') {
+        document.body.style.setProperty('overflow', 'auto', 'important');
+      }
+      `,
+      COOKIE_CONTAINER_HIDE_SELECTORS
+    )
+    .catch(() => {});
+}
+
 /**
  * Capture un screenshot PNG de la page d'accueil via Selenium WebDriver (Chrome headless).
  * Utilise la stratégie "eager" pour ne pas bloquer sur les trackers/scripts tiers,
@@ -864,6 +1043,7 @@ export async function captureHomepageScreenshot(rawUrl) {
       '--ignore-certificate-errors',
       '--disable-blink-features=AutomationControlled',
       '--window-size=1280,800',
+      '--force-device-scale-factor=1',
       '--hide-scrollbars',
       '--lang=fr-FR',
       '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -886,6 +1066,8 @@ export async function captureHomepageScreenshot(rawUrl) {
       // Attendre un bref instant que le DOM et les visuels initiaux soient peints
       await driver.executeScript('return document.readyState').catch(() => 'loading');
       await driver.sleep(1500);
+      await dismissCookieBanners(driver);
+      await driver.executeScript('window.scrollTo(0, 0);').catch(() => {});
 
       const base64Png = await driver.takeScreenshot();
       if (!base64Png || base64Png.length < 100) {

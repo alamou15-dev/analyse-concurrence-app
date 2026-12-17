@@ -44,6 +44,7 @@ export default function ExplorerApp() {
   const [asideTab, setAsideTab] = useState('list'); // bureau : 'list' | 'zone'
   const [filterText, setFilterText] = useState('');
   const [validationModalOpen, setValidationModalOpen] = useState(false);
+  const [validationQuery, setValidationQuery] = useState('');
   const [validatedBrand, setValidatedBrand] = useState(null);
   const [totalResults, setTotalResults] = useState(0);
   const [page, setPage] = useState(1);
@@ -250,6 +251,21 @@ export default function ExplorerApp() {
     [places, selectedId]
   );
 
+  function openValidationForQuery(rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (q.length < 2) return;
+    setValidationQuery(q);
+    setValidationModalOpen(true);
+  }
+
+  function openValidationForPlace(place) {
+    if (!place) return;
+    const q = place.siret
+      ? `${place.name} ${place.siret}`
+      : `${place.name} ${place.address || ''}`.trim();
+    openValidationForQuery(q);
+  }
+
   function handleSelectFromMap(id) {
     setSelectedId(id);
     setSheetExpanded(true);
@@ -351,7 +367,11 @@ export default function ExplorerApp() {
           <div className="concurrent__pied">
             <a
               href={`/concurrent?siren=${encodeURIComponent(place.siren)}&siret=${encodeURIComponent(place.siret || '')}`}
-              onClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openValidationForPlace(place);
+              }}
               className="lien-fiche"
             >
               Voir la fiche complète →
@@ -576,7 +596,7 @@ export default function ExplorerApp() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && filterText.trim().length >= 2) {
                           e.preventDefault();
-                          setValidationModalOpen(true);
+                          openValidationForQuery(filterText);
                         }
                       }}
                       placeholder="Rechercher une enseigne (ex: Bioburger) ou SIRET..."
@@ -584,7 +604,7 @@ export default function ExplorerApp() {
                     />
                     <button
                       type="button"
-                      onClick={() => setValidationModalOpen(true)}
+                      onClick={() => openValidationForQuery(filterText)}
                       disabled={filterText.trim().length < 2}
                       className="btn brand-modal__submit"
                       style={{ height: 32 }}
@@ -676,6 +696,7 @@ export default function ExplorerApp() {
                 selectedId={selectedId}
                 onTargetMove={setTargetCoords}
                 onSelectPlace={handleSelectFromMap}
+                onOpenValidation={openValidationForPlace}
                 isVisible={true}
               />
             </section>
@@ -692,6 +713,7 @@ export default function ExplorerApp() {
                   selectedId={selectedId}
                   onTargetMove={setTargetCoords}
                   onSelectPlace={handleSelectFromMap}
+                  onOpenValidation={openValidationForPlace}
                   isVisible={mobileTab === 'map'}
                 />
 
@@ -739,6 +761,10 @@ export default function ExplorerApp() {
                       </p>
                       <a
                         href={`/concurrent?siren=${encodeURIComponent(selectedPlace.siren)}&siret=${encodeURIComponent(selectedPlace.siret || '')}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openValidationForPlace(selectedPlace);
+                        }}
                         className="lien-fiche"
                       >
                         Voir la fiche complète →
@@ -759,7 +785,7 @@ export default function ExplorerApp() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && filterText.trim().length >= 2) {
                         e.preventDefault();
-                        setValidationModalOpen(true);
+                        openValidationForQuery(filterText);
                       }
                     }}
                     placeholder="Rechercher une enseigne (ex: Bioburger)..."
@@ -767,7 +793,7 @@ export default function ExplorerApp() {
                   />
                   <button
                     type="button"
-                    onClick={() => setValidationModalOpen(true)}
+                    onClick={() => openValidationForQuery(filterText)}
                     disabled={filterText.trim().length < 2}
                     className="btn brand-modal__submit"
                     style={{ height: 32 }}
@@ -879,7 +905,7 @@ export default function ExplorerApp() {
 
       <BrandValidationModal
         isOpen={validationModalOpen}
-        query={filterText.trim()}
+        query={validationQuery}
         targetCoords={targetCoords}
         locationLabel={addressQuery.trim()}
         sectorName={findSectorById(sectorId).name}

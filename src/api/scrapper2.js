@@ -81,30 +81,67 @@ function extractSocialHandle(url, platform) {
     }
 }
 
-function isValidSocialProfileUrl(url, platform) {
-    if (!url || typeof url !== 'string') return false;
+function cleanSearchName(nom, siteWeb = null) {
+    let cleaned = String(nom || '')
+        .replace(/,\s*par\s+abr[ée]viation\s+.*$/i, '')
+        .replace(/\b(SASU|SAS|SARL|EURL|SA|SNC|SCI|EXPLOITATION|HOLDING|GROUPE)\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    if (siteWeb) {
+        try {
+            const host = new URL(siteWeb.startsWith('http') ? siteWeb : `https://${siteWeb}`)
+                .hostname.replace(/^www\./i, '');
+            const brandFromHost = host.split('.')[0];
+            if (brandFromHost && brandFromHost.length >= 3 && cleaned.split(' ').length > 2) {
+                cleaned = brandFromHost;
+            }
+        } catch {
+            // URL invalide, on garde cleaned
+        }
+    }
+    return cleaned || String(nom || '').trim();
+}
+
+function normalizeSocialProfileUrl(url, platform) {
+    if (!url || typeof url !== 'string') return null;
     const lower = url.toLowerCase();
-    if (platform === 'facebook') {
-        if (!lower.includes('facebook.com')) return false;
-        if (lower.includes('sharer') || lower.includes('/share') || lower.includes('plugins/')) return false;
-        return true;
+    try {
+        const parsed = new URL(url.startsWith('http') ? url : `https://${url}`);
+        const segments = parsed.pathname.split('/').filter(Boolean);
+
+        if (platform === 'facebook') {
+            if (!lower.includes('facebook.com')) return null;
+            if (lower.includes('sharer') || lower.includes('/share') || lower.includes('plugins/')) return null;
+            return url;
+        }
+        if (platform === 'instagram') {
+            if (!lower.includes('instagram.com')) return null;
+            if (lower.includes('/p/') || lower.includes('/reel/') || lower.includes('/explore/')) return null;
+            return url;
+        }
+        if (platform === 'tiktok') {
+            if (!lower.includes('tiktok.com')) return null;
+            const handleSeg = segments.find((s) => s.startsWith('@'));
+            if (!handleSeg) return null;
+            return `https://www.tiktok.com/${handleSeg}`;
+        }
+        if (platform === 'x') {
+            if (!lower.includes('x.com') && !lower.includes('twitter.com')) return null;
+            const first = (segments[0] || '').toLowerCase();
+            if (!first || ['i', 'search', 'intent', 'share', 'hashtag', 'explore', 'home'].includes(first)) {
+                return null;
+            }
+            return `https://x.com/${segments[0].replace(/^@/, '')}`;
+        }
+    } catch {
+        return null;
     }
-    if (platform === 'instagram') {
-        if (!lower.includes('instagram.com')) return false;
-        if (lower.includes('/p/') || lower.includes('/reel/') || lower.includes('/explore/')) return false;
-        return true;
-    }
-    if (platform === 'tiktok') {
-        if (!lower.includes('tiktok.com')) return false;
-        if (lower.includes('/video/') || lower.includes('/discover/') || lower.includes('/tag/')) return false;
-        return lower.includes('/@');
-    }
-    if (platform === 'x') {
-        if (!lower.includes('x.com') && !lower.includes('twitter.com')) return false;
-        if (lower.includes('/status/') || lower.includes('/search') || lower.includes('/share') || lower.includes('/intent/')) return false;
-        return true;
-    }
-    return false;
+    return null;
+}
+
+function isValidSocialProfileUrl(url, platform) {
+    return Boolean(normalizeSocialProfileUrl(url, platform));
 }
 
 function isLikelyImageUrl(url) {
@@ -160,20 +197,39 @@ export async function scrapeCompanySocials({
     let urlX = initialX || null;
 
     // --- ÉTAPE 1 : RECHERCHE BRAVE (si des URLs restent à découvrir) ---
+    const searchName = cleanSearchName(nom_entreprise, urlSiteOfficiel);
     if (!urlSiteOfficiel || !urlFacebook || !urlInstagram || !urlTiktok || !urlX) {
-        const braveRes = await searchBrave(nom_entreprise, 15).catch(() => ({ sources: [] }));
-        const sources = Array.isArray(braveRes?.sources) ? braveRes.sources : [];
+        const queries = [searchBrave(searchName, 15).catch(() => ({ sources: [] }))];
+        if (!urlFacebook) {
+            queries.push(searchBrave(`${searchName} site:facebook.com`, 5).catch(() => ({ sources: [] })));
+        }
+        if (!urlInstagram) {
+            queries.push(searchBrave(`${searchName} site:instagram.com`, 5).catch(() => ({ sources: [] })));
+        }
+        if (!urlTiktok) {
+            queries.push(searchBrave(`${searchName} site:tiktok.com`, 5).catch(() => ({ sources: [] })));
+        }
+        if (!urlX) {
+            queries.push(searchBrave(`${searchName} (site:x.com OR site:twitter.com)`, 5).catch(() => ({ sources: [] })));
+        }
+        const braveResults = await Promise.all(queries);
+        const sources = braveResults.flatMap((r) => (Array.isArray(r?.sources) ? r.sources : []));
         for (const res of sources) {
             const u = res?.url;
             if (!u) continue;
-            if (!urlFacebook && isValidSocialProfileUrl(u, 'facebook')) {
-                urlFacebook = u;
-            } else if (!urlInstagram && isValidSocialProfileUrl(u, 'instagram')) {
-                urlInstagram = u;
-            } else if (!urlTiktok && isValidSocialProfileUrl(u, 'tiktok')) {
-                urlTiktok = u;
-            } else if (!urlX && isValidSocialProfileUrl(u, 'x')) {
-                urlX = u;
+            const fbUrl = !urlFacebook ? normalizeSocialProfileUrl(u, 'facebook') : null;
+            const igUrl = !urlInstagram ? normalizeSocialProfileUrl(u, 'instagram') : null;
+            const ttUrl = !urlTiktok ? normalizeSocialProfileUrl(u, 'tiktok') : null;
+            const xProfileUrl = !urlX ? normalizeSocialProfileUrl(u, 'x') : null;
+
+            if (fbUrl) {
+                urlFacebook = fbUrl;
+            } else if (igUrl) {
+                urlInstagram = igUrl;
+            } else if (ttUrl) {
+                urlTiktok = ttUrl;
+            } else if (xProfileUrl) {
+                urlX = xProfileUrl;
             } else if (
                 !urlSiteOfficiel &&
                 !u.toLowerCase().includes('facebook.com') &&
@@ -343,25 +399,40 @@ export async function scrapeCompanySocials({
         console.log(`Lancement du scraper TikTok pour @${handle}...`);
         const runTt = await client.actor('calm_builder/tiktok-scraper').call({
             profiles: [handle],
+            resultsPerPage: 10,
         });
         const { items } = await client.dataset(runTt.defaultDatasetId).listItems();
-        const getDate = (item) => item.createTimeISO || item.createTime || item.timestamp || item.createdAt || item.date;
+        const getDate = (item) =>
+            item.createTimeISO ||
+            item.createTime ||
+            item.video?.createTime ||
+            item.timestamp ||
+            item.createdAt ||
+            item.date;
         const sorted = sortByNewest(items, getDate);
 
         const posts = sorted.slice(0, 5).map((item, idx) => {
             const ts = toTimestampMs(getDate(item));
+            const stats = item.stats || item.statsV2 || {};
             return {
                 id: item.id || `tt-${Date.now()}-${idx}`,
                 url: item.webVideoUrl || item.url || urlTiktok,
                 caption: item.text || item.desc || item.caption || '',
-                likesCount: item.diggCount ?? item.likesCount ?? item.likes ?? 0,
-                commentsCount: item.commentCount ?? item.commentsCount ?? 0,
-                sharesCount: item.shareCount ?? item.sharesCount ?? 0,
-                viewsCount: item.playCount ?? item.viewsCount ?? 0,
-                displayUrl: item.covers?.[0] || item.videoMeta?.coverUrl || item.coverUrl || null,
+                likesCount: Number(item.diggCount ?? stats.diggCount ?? item.likesCount ?? item.likes ?? 0),
+                commentsCount: Number(item.commentCount ?? stats.commentCount ?? item.commentsCount ?? 0),
+                sharesCount: Number(item.shareCount ?? stats.shareCount ?? item.sharesCount ?? 0),
+                viewsCount: Number(item.playCount ?? stats.playCount ?? item.viewsCount ?? 0),
+                displayUrl:
+                    item.covers?.[0] ||
+                    item.videoMeta?.coverUrl ||
+                    item.video?.cover ||
+                    item.video?.originCover ||
+                    item.coverUrl ||
+                    null,
                 timestamp: ts ? new Date(ts).toISOString() : null,
-                ownerUsername: item.authorMeta?.name || handle,
-                ownerFullName: item.authorMeta?.nickName || TARGET_ENSEIGNE,
+                ownerUsername: item.authorMeta?.name || item.author?.uniqueId || handle,
+                ownerFullName: item.authorMeta?.nickName || item.author?.nickname || TARGET_ENSEIGNE,
+                ownerProfilePicUrl: item.authorMeta?.avatar || item.author?.avatarThumb || null,
             };
         });
         console.log(`✅ ${posts.length} post(s) TikTok récupéré(s).`);
@@ -370,33 +441,39 @@ export async function scrapeCompanySocials({
 
     const scrapeX = async () => {
         const handle = extractSocialHandle(urlX, 'x');
-        if (!handle) return [];
-        console.log(`Lancement du scraper X (Twitter) pour @${handle}...`);
-        const runX = await client.actor('winterlock/x-tweet-scraper').call({
-            searchTerms: [],
-            twitterHandles: [handle],
-            maxItems: 20,
-        });
+        if (!handle && !nom_entreprise) return [];
+        console.log(`Lancement du scraper X (Twitter) pour ${handle ? `@${handle}` : nom_entreprise}...`);
+        const runX = await client.actor('winterlock/x-tweet-scraper').call(
+            handle
+                ? { searchTerms: [], twitterHandles: [handle], maxItems: 20 }
+                : { searchTerms: [nom_entreprise], twitterHandles: [], maxItems: 10 }
+        );
         const { items } = await client.dataset(runX.defaultDatasetId).listItems();
         const getDate = (item) => item.createdAt || item.created_at || item.timestamp || item.date;
         const sorted = sortByNewest(items, getDate);
 
         const posts = sorted.slice(0, 5).map((item, idx) => {
             const ts = toTimestampMs(getDate(item));
-            const media = Array.isArray(item.media) ? item.media : [];
-            const firstImage = media.find((m) => isLikelyImageUrl(m?.media_url_https || m?.url)) || null;
+            const media = Array.isArray(item.media) ? item.media : Array.isArray(item.extendedEntities?.media) ? item.extendedEntities.media : [];
+            const firstImage = media.find((m) => isLikelyImageUrl(m?.media_url_https || m?.url || m?.preview_image_url)) || null;
+            const userHandle = item.author?.userName || item.user?.screen_name || handle || '';
             return {
                 id: item.id || item.id_str || `x-${Date.now()}-${idx}`,
-                url: item.url || item.twitterUrl || (item.id ? `https://x.com/${handle}/status/${item.id}` : urlX),
+                url: item.url || item.twitterUrl || (item.id && userHandle ? `https://x.com/${userHandle}/status/${item.id}` : urlX),
                 caption: item.fullText || item.text || '',
-                likesCount: item.likeCount ?? item.favorite_count ?? 0,
-                commentsCount: item.replyCount ?? item.reply_count ?? 0,
-                retweetsCount: item.retweetCount ?? item.retweet_count ?? 0,
-                viewsCount: item.viewCount ?? 0,
-                displayUrl: firstImage ? (firstImage.media_url_https || firstImage.url) : null,
+                likesCount: Number(item.likeCount ?? item.favorite_count ?? 0),
+                commentsCount: Number(item.replyCount ?? item.reply_count ?? 0),
+                retweetsCount: Number(item.retweetCount ?? item.retweet_count ?? 0),
+                viewsCount: Number(item.viewCount ?? 0),
+                displayUrl: firstImage ? (firstImage.media_url_https || firstImage.url || firstImage.preview_image_url) : null,
                 timestamp: ts ? new Date(ts).toISOString() : null,
-                ownerUsername: item.author?.userName || handle,
-                ownerFullName: item.author?.name || TARGET_ENSEIGNE,
+                ownerUsername: userHandle,
+                ownerFullName: item.author?.name || item.user?.name || TARGET_ENSEIGNE,
+                ownerProfilePicUrl:
+                    item.author?.profilePicture ||
+                    item.author?.avatar ||
+                    item.user?.profile_image_url_https ||
+                    null,
             };
         });
         console.log(`✅ ${posts.length} post(s) X récupéré(s).`);

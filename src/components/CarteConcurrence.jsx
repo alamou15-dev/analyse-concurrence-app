@@ -67,6 +67,7 @@ export default function CarteConcurrence({
   selectedId = null,
   onTargetMove,
   onSelectPlace,
+  onOpenValidation,
   isVisible = true,
 }) {
   const containerRef = useRef(null);
@@ -263,6 +264,16 @@ export default function CarteConcurrence({
 
       marker.on('click', () => {
         if (onSelectPlace) onSelectPlace(place.id);
+      });
+
+      marker.on('popupopen', (e) => {
+        if (!onOpenValidation) return;
+        const link = e.popup?.getElement()?.querySelector('.lien-fiche');
+        if (!link) return;
+        link.onclick = (evt) => {
+          evt.preventDefault();
+          onOpenValidation(place);
+        };
       });
 
       markersByIdRef.current[place.id] = marker;

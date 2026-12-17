@@ -25,6 +25,11 @@ function socialScraperPlugin() {
           const url = new URL(req.url || '/', 'http://localhost');
           const nom = (url.searchParams.get('nom') || '').trim();
           const siren = (url.searchParams.get('siren') || '').trim();
+          const siteWeb = (url.searchParams.get('siteWeb') || '').trim() || null;
+          const urlFacebook = (url.searchParams.get('urlFacebook') || '').trim() || null;
+          const urlInstagram = (url.searchParams.get('urlInstagram') || '').trim() || null;
+          const urlTiktok = (url.searchParams.get('urlTiktok') || '').trim() || null;
+          const urlX = (url.searchParams.get('urlX') || '').trim() || null;
           const forceRefresh = url.searchParams.get('refresh') === '1';
 
           if (!nom) {
@@ -46,7 +51,16 @@ function socialScraperPlugin() {
           let job = inFlight.get(cacheKey);
           if (!job) {
             const { scrapeCompanySocials } = await server.ssrLoadModule('/src/api/scrapper2.js');
-            job = scrapeCompanySocials({ nom, siren, saveToFile: true }).finally(() => {
+            job = scrapeCompanySocials({
+              nom,
+              siren,
+              siteWeb,
+              urlFacebook,
+              urlInstagram,
+              urlTiktok,
+              urlX,
+              saveToFile: true,
+            }).finally(() => {
               inFlight.delete(cacheKey);
             });
             inFlight.set(cacheKey, job);

@@ -352,7 +352,7 @@ export async function lookupBrandAgent({
     const isPartial = Array.isArray(onlyFields) && onlyFields.length > 0;
     const contextParts = [
         `Entreprise recherchée : "${query}"`,
-        locationLabel ? `Zone / Ville ciblée : "${locationLabel}"` : "",
+        locationLabel ? `Zone / Ville ciblée : "${locationLabel}"` : "", // pourrait prendre longitude, latitude pour melodi
         sectorName || sectorNaf
             ? `Secteur d'activité ciblé : "${sectorName}" (NAF : "${sectorNaf}")`
             : "",

@@ -6,7 +6,7 @@ vi.mock('axios', () => {
 });
 
 const axios = (await import('axios')).default;
-const { fetchNearbyCompetitors, ApiUnavailableError } = await import('../src/services/entreprisesApi.js');
+const { fetchNearbyCompetitors, matchOsmWithInsee, ApiUnavailableError } = await import('../src/services/entreprisesApi.js');
 const { fetchZoneInsights, fetchCommuneAtPoint } = await import('../src/services/zoneApi.js');
 
 const base = { lat: 48.8847, lng: 2.2385, radiusMeters: 1000, sectorId: 'restauration' };
@@ -115,5 +115,37 @@ describe('zoneApi — commune, ratio, fermetures', () => {
     expect(err).toBeInstanceOf(ApiUnavailableError);
     expect(err.isRateLimit).toBe(true);
     expect(axios.get).toHaveBeenCalledTimes(3);
+  });
+
+  it('matchOsmWithInsee associe un établissement INSEE au POI OpenStreetMap proche', () => {
+    const inseePlaces = [
+      {
+        id: '1',
+        siret: '83451047100024',
+        name: 'LE 80/14',
+        address: '34 BOULEVARD DE NESLES 77420 CHAMPS-SUR-MARNE',
+        category: '56.10C',
+        lat: 48.842,
+        lng: 2.587,
+      },
+    ];
+    const osmPlaces = [
+      {
+        osmId: 'node/123',
+        osmName: "L'Arizona",
+        address: '34 Boulevard de Nesles 77420 Champs-sur-Marne',
+        lat: 48.84205,
+        lng: 2.58705,
+        osmWebsite: 'https://larizona-77.fr',
+        osmPhone: '+33123456789',
+        osmOpeningHours: 'Mo-Su 11:00-23:00',
+      },
+    ];
+
+    const merged = matchOsmWithInsee(inseePlaces, osmPlaces);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].nafLabel).toBe('Restauration de type rapide');
+    expect(merged[0].osm?.osmName).toBe("L'Arizona");
+    expect(merged[0].osm?.osmWebsite).toBe('https://larizona-77.fr');
   });
 });

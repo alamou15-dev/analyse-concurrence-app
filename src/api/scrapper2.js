@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { searchBrave } from './test_brave_api.js';
 
 function resolveApifyToken() {
     if (process.env.APIFY_TOKEN) return process.env.APIFY_TOKEN;
@@ -41,6 +42,45 @@ const defaultEntreprises = [
 
 const OUTPUT_PATH = path.resolve('public/data/resultats-entreprises.json');
 
+function toTimestampMs(value) {
+    if (value == null || value === '') return 0;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return value < 1e12 ? value * 1000 : value;
+    }
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (/^\d+(\.\d+)?$/.test(trimmed)) {
+            const num = Number(trimmed);
+            return num < 1e12 ? num * 1000 : num;
+        }
+        const parsed = Date.parse(trimmed);
+        return Number.isNaN(parsed) ? 0 : parsed;
+    }
+    return 0;
+}
+
+function sortByNewest(items, getDateValue) {
+    return [...items].sort((a, b) => toTimestampMs(getDateValue(b)) - toTimestampMs(getDateValue(a)));
+}
+
+function extractSocialHandle(url, platform) {
+    if (!url || typeof url !== 'string') return '';
+    try {
+        const parsed = new URL(url.startsWith('http') ? url : `https://${url}`);
+        const segments = parsed.pathname.split('/').filter(Boolean);
+        if (segments.length === 0) return '';
+        if (platform === 'tiktok') {
+            return segments[0].replace(/^@/, '');
+        }
+        if (platform === 'x') {
+            return segments[0].replace(/^@/, '');
+        }
+        return '';
+    } catch {
+        return '';
+    }
+}
+
 function isValidSocialProfileUrl(url, platform) {
     if (!url || typeof url !== 'string') return false;
     const lower = url.toLowerCase();
@@ -52,6 +92,16 @@ function isValidSocialProfileUrl(url, platform) {
     if (platform === 'instagram') {
         if (!lower.includes('instagram.com')) return false;
         if (lower.includes('/p/') || lower.includes('/reel/') || lower.includes('/explore/')) return false;
+        return true;
+    }
+    if (platform === 'tiktok') {
+        if (!lower.includes('tiktok.com')) return false;
+        if (lower.includes('/video/') || lower.includes('/discover/') || lower.includes('/tag/')) return false;
+        return lower.includes('/@');
+    }
+    if (platform === 'x') {
+        if (!lower.includes('x.com') && !lower.includes('twitter.com')) return false;
+        if (lower.includes('/status/') || lower.includes('/search') || lower.includes('/share') || lower.includes('/intent/')) return false;
         return true;
     }
     return false;
@@ -67,15 +117,29 @@ function isLikelyImageUrl(url) {
 }
 
 /**
- * Récupère en temps réel le site officiel, les liens sociaux et le dernier post
- * Facebook & Instagram d'une entreprise via Apify.
+ * Récupère en temps réel le site officiel, les liens sociaux et les derniers posts
+ * Facebook, Instagram, TikTok & X (Twitter) d'une entreprise via Apify.
  * @param {object} params
  * @param {string} params.nom - Nom ou enseigne de l'entreprise.
  * @param {string} params.siren - Numéro SIREN de l'entreprise.
+ * @param {string} [params.siteWeb] - URL du site officiel si déjà connue.
+ * @param {string} [params.urlFacebook] - URL Facebook si déjà connue.
+ * @param {string} [params.urlInstagram] - URL Instagram si déjà connue.
+ * @param {string} [params.urlTiktok] - URL TikTok si déjà connue.
+ * @param {string} [params.urlX] - URL X (Twitter) si déjà connue.
  * @param {boolean} [params.saveToFile=true] - Sauvegarde dans public/data/resultats-entreprises.json.
  * @returns {Promise<object>} Données sociales structurées pour l'entreprise.
  */
-export async function scrapeCompanySocials({ nom, siren, saveToFile = true }) {
+export async function scrapeCompanySocials({
+    nom,
+    siren,
+    siteWeb = null,
+    urlFacebook: initialFacebook = null,
+    urlInstagram: initialInstagram = null,
+    urlTiktok: initialTiktok = null,
+    urlX: initialX = null,
+    saveToFile = true,
+}) {
     const client = getApifyClient();
     const nom_entreprise = (nom || '').trim();
     const TARGET_SIREN = (siren || '').trim();
@@ -89,55 +153,64 @@ export async function scrapeCompanySocials({ nom, siren, saveToFile = true }) {
     console.log(`🔍 Recherche pour : ${TARGET_ENSEIGNE}`);
     console.log(`========================================`);
 
-    // --- ÉTAPE 1 : RECHERCHE GOOGLE ---
-    const input1 = {
-        "queries": nom_entreprise,
-        "maxPagesPerQuery": 1,
-        "geminiSearch": { "enableGemini": false },
-        "perplexitySearch": { "enablePerplexity": false, "returnImages": false, "returnRelatedQuestions": false },
-        "chatGptSearch": { "enableChatGpt": false },
-        "copilotSearch": { "enableCopilot": false },
-        "maximumLeadsEnrichmentRecords": 0
-    };
+    let urlSiteOfficiel = siteWeb || null;
+    let urlFacebook = initialFacebook || null;
+    let urlInstagram = initialInstagram || null;
+    let urlTiktok = initialTiktok || null;
+    let urlX = initialX || null;
 
-    const run1 = await client.actor("apify/google-search-scraper").call(input1);
-    const { items: items1 } = await client.dataset(run1.defaultDatasetId).listItems();
-
-    let urlSiteOfficiel = null;
-    let urlFacebook = null;
-    let urlInstagram = null;
-
-    const organicResults = items1[0]?.organicResults || [];
-    for (const res of organicResults) {
-        const u = res?.url;
-        if (!u) continue;
-        if (!urlFacebook && isValidSocialProfileUrl(u, 'facebook')) {
-            urlFacebook = u;
-        } else if (!urlInstagram && isValidSocialProfileUrl(u, 'instagram')) {
-            urlInstagram = u;
-        } else if (!urlSiteOfficiel && !u.toLowerCase().includes('facebook.com') && !u.toLowerCase().includes('instagram.com')) {
-            urlSiteOfficiel = u;
+    // --- ÉTAPE 1 : RECHERCHE BRAVE (si des URLs restent à découvrir) ---
+    if (!urlSiteOfficiel || !urlFacebook || !urlInstagram || !urlTiktok || !urlX) {
+        const braveRes = await searchBrave(nom_entreprise, 15).catch(() => ({ sources: [] }));
+        const sources = Array.isArray(braveRes?.sources) ? braveRes.sources : [];
+        for (const res of sources) {
+            const u = res?.url;
+            if (!u) continue;
+            if (!urlFacebook && isValidSocialProfileUrl(u, 'facebook')) {
+                urlFacebook = u;
+            } else if (!urlInstagram && isValidSocialProfileUrl(u, 'instagram')) {
+                urlInstagram = u;
+            } else if (!urlTiktok && isValidSocialProfileUrl(u, 'tiktok')) {
+                urlTiktok = u;
+            } else if (!urlX && isValidSocialProfileUrl(u, 'x')) {
+                urlX = u;
+            } else if (
+                !urlSiteOfficiel &&
+                !u.toLowerCase().includes('facebook.com') &&
+                !u.toLowerCase().includes('instagram.com') &&
+                !u.toLowerCase().includes('tiktok.com') &&
+                !u.toLowerCase().includes('x.com') &&
+                !u.toLowerCase().includes('twitter.com')
+            ) {
+                urlSiteOfficiel = u;
+            }
         }
     }
 
-    if (!urlSiteOfficiel && !urlFacebook && !urlInstagram) {
+    if (!urlSiteOfficiel && !urlFacebook && !urlInstagram && !urlTiktok && !urlX) {
         console.log(`❌ Aucun site ni réseau trouvé pour ${nom_entreprise}.`);
         return {
             enseigne: TARGET_ENSEIGNE,
             siteWeb: null,
             urlFacebook: null,
             urlInstagram: null,
+            urlTiktok: null,
+            urlX: null,
             updatedAt: new Date().toISOString(),
             facebookPosts: [],
             latestFacebookPost: null,
             latestInstagramPost: null,
+            tiktokPosts: [],
+            latestTiktokPost: null,
+            xPosts: [],
+            latestXPost: null,
         };
     }
 
     console.log(`🌐 Site officiel trouvé : ${urlSiteOfficiel || 'Aucun (réseaux trouvés directement)'}`);
 
     // --- ÉTAPE 2 : CRAWLER LE SITE SI BESOIN POUR TROUVER LES RÉSEAUX ---
-    if (urlSiteOfficiel && (!urlFacebook || !urlInstagram)) {
+    if (urlSiteOfficiel && (!urlFacebook || !urlInstagram || !urlTiktok || !urlX)) {
         const input2 = {
             "url": urlSiteOfficiel
         };
@@ -156,11 +229,21 @@ export async function scrapeCompanySocials({ nom, siren, saveToFile = true }) {
                 const insta = item.links.find((link) => isValidSocialProfileUrl(link, 'instagram'));
                 if (insta) urlInstagram = insta;
             }
+            if (!urlTiktok) {
+                const tt = item.links.find((link) => isValidSocialProfileUrl(link, 'tiktok'));
+                if (tt) urlTiktok = tt;
+            }
+            if (!urlX) {
+                const xLink = item.links.find((link) => isValidSocialProfileUrl(link, 'x'));
+                if (xLink) urlX = xLink;
+            }
         });
     }
 
     console.log(`🔗 Facebook trouvé : ${urlFacebook || 'Aucun'}`);
     console.log(`🔗 Instagram trouvé : ${urlInstagram || 'Aucun'}`);
+    console.log(`🔗 TikTok trouvé : ${urlTiktok || 'Aucun'}`);
+    console.log(`🔗 X (Twitter) trouvé : ${urlX || 'Aucun'}`);
 
     // --- ÉTAPES 3 & 4 EN PARALLÈLE : SCRAPER FACEBOOK & INSTAGRAM (dernier post) ---
     const scrapeFacebook = async () => {
@@ -253,9 +336,78 @@ export async function scrapeCompanySocials({ nom, siren, saveToFile = true }) {
         return posts;
     };
 
-    const [fbResult, instaResult] = await Promise.allSettled([
+    // --- ÉTAPES 3 à 6 EN PARALLÈLE : SCRAPER FACEBOOK, INSTAGRAM, TIKTOK & X ---
+    const scrapeTikTok = async () => {
+        const handle = extractSocialHandle(urlTiktok, 'tiktok');
+        if (!handle) return [];
+        console.log(`Lancement du scraper TikTok pour @${handle}...`);
+        const runTt = await client.actor('calm_builder/tiktok-scraper').call({
+            profiles: [handle],
+        });
+        const { items } = await client.dataset(runTt.defaultDatasetId).listItems();
+        const getDate = (item) => item.createTimeISO || item.createTime || item.timestamp || item.createdAt || item.date;
+        const sorted = sortByNewest(items, getDate);
+
+        const posts = sorted.slice(0, 5).map((item, idx) => {
+            const ts = toTimestampMs(getDate(item));
+            return {
+                id: item.id || `tt-${Date.now()}-${idx}`,
+                url: item.webVideoUrl || item.url || urlTiktok,
+                caption: item.text || item.desc || item.caption || '',
+                likesCount: item.diggCount ?? item.likesCount ?? item.likes ?? 0,
+                commentsCount: item.commentCount ?? item.commentsCount ?? 0,
+                sharesCount: item.shareCount ?? item.sharesCount ?? 0,
+                viewsCount: item.playCount ?? item.viewsCount ?? 0,
+                displayUrl: item.covers?.[0] || item.videoMeta?.coverUrl || item.coverUrl || null,
+                timestamp: ts ? new Date(ts).toISOString() : null,
+                ownerUsername: item.authorMeta?.name || handle,
+                ownerFullName: item.authorMeta?.nickName || TARGET_ENSEIGNE,
+            };
+        });
+        console.log(`✅ ${posts.length} post(s) TikTok récupéré(s).`);
+        return posts;
+    };
+
+    const scrapeX = async () => {
+        const handle = extractSocialHandle(urlX, 'x');
+        if (!handle) return [];
+        console.log(`Lancement du scraper X (Twitter) pour @${handle}...`);
+        const runX = await client.actor('winterlock/x-tweet-scraper').call({
+            searchTerms: [],
+            twitterHandles: [handle],
+            maxItems: 20,
+        });
+        const { items } = await client.dataset(runX.defaultDatasetId).listItems();
+        const getDate = (item) => item.createdAt || item.created_at || item.timestamp || item.date;
+        const sorted = sortByNewest(items, getDate);
+
+        const posts = sorted.slice(0, 5).map((item, idx) => {
+            const ts = toTimestampMs(getDate(item));
+            const media = Array.isArray(item.media) ? item.media : [];
+            const firstImage = media.find((m) => isLikelyImageUrl(m?.media_url_https || m?.url)) || null;
+            return {
+                id: item.id || item.id_str || `x-${Date.now()}-${idx}`,
+                url: item.url || item.twitterUrl || (item.id ? `https://x.com/${handle}/status/${item.id}` : urlX),
+                caption: item.fullText || item.text || '',
+                likesCount: item.likeCount ?? item.favorite_count ?? 0,
+                commentsCount: item.replyCount ?? item.reply_count ?? 0,
+                retweetsCount: item.retweetCount ?? item.retweet_count ?? 0,
+                viewsCount: item.viewCount ?? 0,
+                displayUrl: firstImage ? (firstImage.media_url_https || firstImage.url) : null,
+                timestamp: ts ? new Date(ts).toISOString() : null,
+                ownerUsername: item.author?.userName || handle,
+                ownerFullName: item.author?.name || TARGET_ENSEIGNE,
+            };
+        });
+        console.log(`✅ ${posts.length} post(s) X récupéré(s).`);
+        return posts;
+    };
+
+    const [fbResult, instaResult, ttResult, xResult] = await Promise.allSettled([
         scrapeFacebook(),
         scrapeInstagram(),
+        scrapeTikTok(),
+        scrapeX(),
     ]);
 
     const postsFacebook = fbResult.status === 'fulfilled' ? fbResult.value : [];
@@ -268,15 +420,31 @@ export async function scrapeCompanySocials({ nom, siren, saveToFile = true }) {
         console.warn('⚠️ Erreur scraping Instagram:', instaResult.reason?.message || instaResult.reason);
     }
 
+    const postsTiktok = ttResult.status === 'fulfilled' ? ttResult.value : [];
+    if (ttResult.status === 'rejected') {
+        console.warn('⚠️ Erreur scraping TikTok:', ttResult.reason?.message || ttResult.reason);
+    }
+
+    const postsX = xResult.status === 'fulfilled' ? xResult.value : [];
+    if (xResult.status === 'rejected') {
+        console.warn('⚠️ Erreur scraping X (Twitter):', xResult.reason?.message || xResult.reason);
+    }
+
     const resultData = {
         enseigne: TARGET_ENSEIGNE,
         siteWeb: urlSiteOfficiel,
         urlFacebook,
         urlInstagram,
+        urlTiktok,
+        urlX,
         updatedAt: new Date().toISOString(),
         facebookPosts: postsFacebook,
         latestFacebookPost: postsFacebook[0] || null,
         latestInstagramPost: cleanPostsInsta[0] || null,
+        tiktokPosts: postsTiktok,
+        latestTiktokPost: postsTiktok[0] || null,
+        xPosts: postsX,
+        latestXPost: postsX[0] || null,
     };
 
     if (saveToFile && TARGET_SIREN) {

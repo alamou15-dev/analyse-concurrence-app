@@ -16,9 +16,14 @@ import {
   Share2,
   Users,
 } from 'lucide-react';
-import { fetchCompanyDetails } from '../services/entreprisesApi.js';
+import { fetchCompanyDetails, getNafLabel } from '../services/entreprisesApi.js';
 import apifyWebsites from '../data/apify-websites.json';
-import { FacebookPostCard, InstagramPostCard } from './SocialPostCards.jsx';
+import {
+  FacebookPostCard,
+  InstagramPostCard,
+  TikTokPostCard,
+  XPostCard,
+} from './SocialPostCards.jsx';
 
 function formatCurrency(val) {
   if (typeof val !== 'number' || Number.isNaN(val)) return '—';
@@ -96,6 +101,11 @@ export default function ConcurrentDetail() {
         nom: targetCompany.nomComplet,
         siren: targetCompany.siren || '',
       });
+      if (officialSiteUrl) params.set('siteWeb', officialSiteUrl);
+      if (facebookUrl) params.set('urlFacebook', facebookUrl);
+      if (instagramUrl) params.set('urlInstagram', instagramUrl);
+      if (tiktokUrl) params.set('urlTiktok', tiktokUrl);
+      if (xUrl) params.set('urlX', xUrl);
       if (forceRefresh) params.set('refresh', '1');
 
       const res = await fetch(`/api/scrape-social?${params.toString()}`, { signal });
@@ -181,12 +191,16 @@ export default function ConcurrentDetail() {
 
   const latestFacebookPost = socialData?.latestFacebookPost || socialData?.facebookPosts?.[0] || null;
   const latestInstagramPost = socialData?.latestInstagramPost || null;
+  const latestTiktokPost = socialData?.latestTiktokPost || socialData?.tiktokPosts?.[0] || null;
+  const latestXPost = socialData?.latestXPost || socialData?.xPosts?.[0] || null;
   const validatedData = validatedBrand?.data || {};
   const officialSiteUrl =
     validatedData.site_entreprise || webEnrichment?.siteWeb || socialData?.siteWeb || null;
   const validatedLogoUrl = validatedBrand?.logoUrl || '';
   const instagramUrl = validatedData.instagram || socialData?.urlInstagram || null;
   const facebookUrl = validatedData.facebook || socialData?.urlFacebook || null;
+  const tiktokUrl = validatedData.tiktok || socialData?.urlTiktok || null;
+  const xUrl = validatedData.x || socialData?.urlX || null;
 
   // Mini-carte Leaflet pour localiser l'établissement
   useEffect(() => {
@@ -304,8 +318,8 @@ export default function ConcurrentDetail() {
                       <span className={`badge ${company.etatAdministratif === 'A' ? 'badge--faible' : 'badge--eleve'}`}>
                         {company.etatAdministratif === 'A' ? 'Établissement actif' : 'Fermé'}
                       </span>
-                      <span className="pastille">
-                        NAF {company.activitePrincipale}
+                      <span className="pastille" title={company.activitePrincipale}>
+                        {getNafLabel(company.activitePrincipale)}
                       </span>
                     </div>
 
@@ -620,6 +634,24 @@ export default function ConcurrentDetail() {
                 >
                   Facebook
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeNetwork === 'tiktok'}
+                  onClick={() => setActiveNetwork('tiktok')}
+                  className={`onglet ${activeNetwork === 'tiktok' ? 'is-actif' : ''}`}
+                >
+                  TikTok
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeNetwork === 'x'}
+                  onClick={() => setActiveNetwork('x')}
+                  className={`onglet ${activeNetwork === 'x' ? 'is-actif' : ''}`}
+                >
+                  X (Twitter)
+                </button>
               </div>
 
               {socialError && (
@@ -697,6 +729,76 @@ export default function ConcurrentDetail() {
                     ) : (
                       <p className="vide">
                         Aucun post Facebook trouvé pour cette enseigne.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {(activeNetwork === 'all' || activeNetwork === 'tiktok') && (
+                  <div className="flex flex-col gap-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="pastille">TikTok</span>
+                      {tiktokUrl && (
+                        <a
+                          href={tiktokUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="lien-fiche inline-flex items-center gap-1"
+                        >
+                          <span>Profil</span>
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+
+                    {latestTiktokPost ? (
+                      <TikTokPostCard
+                        post={latestTiktokPost}
+                        profileUrl={tiktokUrl}
+                      />
+                    ) : isSocialLoading ? (
+                      <div className="etat-chargement">
+                        <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                        <span>Récupération du dernier post TikTok...</span>
+                      </div>
+                    ) : (
+                      <p className="vide">
+                        Aucun post TikTok trouvé pour cette enseigne.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {(activeNetwork === 'all' || activeNetwork === 'x') && (
+                  <div className="flex flex-col gap-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="pastille">X (Twitter)</span>
+                      {xUrl && (
+                        <a
+                          href={xUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="lien-fiche inline-flex items-center gap-1"
+                        >
+                          <span>Profil</span>
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+
+                    {latestXPost ? (
+                      <XPostCard
+                        post={latestXPost}
+                        profileUrl={xUrl}
+                      />
+                    ) : isSocialLoading ? (
+                      <div className="etat-chargement">
+                        <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                        <span>Récupération du dernier post X...</span>
+                      </div>
+                    ) : (
+                      <p className="vide">
+                        Aucun post X trouvé pour cette enseigne.
                       </p>
                     )}
                   </div>

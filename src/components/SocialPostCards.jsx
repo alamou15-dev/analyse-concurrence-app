@@ -1109,3 +1109,185 @@ export function FacebookPostCard({ post, profileUrl }) {
     </article>
   );
 }
+
+/**
+ * Carte d'affichage d'un post TikTok (vidéo / couverture + métriques).
+ */
+export function TikTokPostCard({ post, profileUrl }) {
+  if (!post) return null;
+  const authorName = post.ownerFullName || post.ownerUsername || 'Compte TikTok';
+  const handle = post.ownerUsername ? `@${String(post.ownerUsername).replace(/^@/, '')}` : '';
+  const coverSrc = getProxiedImageUrl(post.displayUrl);
+
+  return (
+    <article
+      className="border overflow-hidden flex flex-col gap-3 p-4"
+      style={{
+        backgroundColor: 'var(--surface)',
+        borderColor: 'var(--border)',
+        borderRadius: 'var(--radius-md)',
+      }}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <AvatarBadge src={post.ownerProfilePicUrl} name={authorName} size={36} />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+              {authorName}
+            </p>
+            <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+              {handle ? `${handle} · ` : ''}{formatRelativeDate(post.timestamp)}
+            </p>
+          </div>
+        </div>
+        {(post.url || profileUrl) && (
+          <a
+            href={post.url || profileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="lien-fiche inline-flex items-center gap-1 shrink-0"
+          >
+            <span>Voir sur TikTok</span>
+            <ExternalLink size={12} aria-hidden="true" />
+          </a>
+        )}
+      </div>
+
+      {coverSrc && (
+        <div
+          className="overflow-hidden border"
+          style={{
+            borderColor: 'var(--border)',
+            borderRadius: 'var(--radius-sm)',
+            backgroundColor: 'var(--bg)',
+          }}
+        >
+          <img
+            src={coverSrc}
+            alt={post.caption ? post.caption.slice(0, 80) : 'Aperçu vidéo TikTok'}
+            referrerPolicy="no-referrer"
+            className="w-full max-h-72 object-cover block"
+          />
+        </div>
+      )}
+
+      {post.caption && (
+        <p className="text-sm whitespace-pre-line break-words" style={{ color: 'var(--text-primary)' }}>
+          {renderFormattedText(post.caption, 'var(--primary)')}
+        </p>
+      )}
+
+      <div
+        className="flex flex-wrap items-center gap-4 pt-2 border-t text-xs"
+        style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+      >
+        <span className="inline-flex items-center gap-1">
+          <Heart size={13} aria-hidden="true" />
+          <span>{formatCount(post.likesCount)}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <MessageCircle size={13} aria-hidden="true" />
+          <span>{formatCount(post.commentsCount)}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Share2 size={13} aria-hidden="true" />
+          <span>{formatCount(post.sharesCount)}</span>
+        </span>
+        {Number(post.viewsCount) > 0 && (
+          <span>{formatCount(post.viewsCount)} vues</span>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * Carte d'affichage d'un post X (Twitter).
+ */
+export function XPostCard({ post, profileUrl }) {
+  if (!post) return null;
+  const authorName = post.ownerFullName || post.ownerUsername || 'Compte X';
+  const handle = post.ownerUsername ? `@${String(post.ownerUsername).replace(/^@/, '')}` : '';
+  const mediaSrc = getProxiedImageUrl(post.displayUrl);
+
+  return (
+    <article
+      className="border overflow-hidden flex flex-col gap-3 p-4"
+      style={{
+        backgroundColor: 'var(--surface)',
+        borderColor: 'var(--border)',
+        borderRadius: 'var(--radius-md)',
+      }}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <AvatarBadge src={post.ownerProfilePicUrl} name={authorName} size={36} />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+              {authorName}
+            </p>
+            <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+              {handle ? `${handle} · ` : ''}{formatRelativeDate(post.timestamp)}
+            </p>
+          </div>
+        </div>
+        {(post.url || profileUrl) && (
+          <a
+            href={post.url || profileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="lien-fiche inline-flex items-center gap-1 shrink-0"
+          >
+            <span>Voir sur X</span>
+            <ExternalLink size={12} aria-hidden="true" />
+          </a>
+        )}
+      </div>
+
+      {post.caption && (
+        <p className="text-sm whitespace-pre-line break-words" style={{ color: 'var(--text-primary)' }}>
+          {renderFormattedText(post.caption, 'var(--primary)')}
+        </p>
+      )}
+
+      {mediaSrc && (
+        <div
+          className="overflow-hidden border"
+          style={{
+            borderColor: 'var(--border)',
+            borderRadius: 'var(--radius-sm)',
+            backgroundColor: 'var(--bg)',
+          }}
+        >
+          <img
+            src={mediaSrc}
+            alt={post.caption ? post.caption.slice(0, 80) : 'Média du post X'}
+            referrerPolicy="no-referrer"
+            className="w-full max-h-72 object-cover block"
+          />
+        </div>
+      )}
+
+      <div
+        className="flex flex-wrap items-center gap-4 pt-2 border-t text-xs"
+        style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+      >
+        <span className="inline-flex items-center gap-1">
+          <MessageCircle size={13} aria-hidden="true" />
+          <span>{formatCount(post.commentsCount)}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Share2 size={13} aria-hidden="true" />
+          <span>{formatCount(post.retweetsCount)}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Heart size={13} aria-hidden="true" />
+          <span>{formatCount(post.likesCount)}</span>
+        </span>
+        {Number(post.viewsCount) > 0 && (
+          <span>{formatCount(post.viewsCount)} vues</span>
+        )}
+      </div>
+    </article>
+  );
+}

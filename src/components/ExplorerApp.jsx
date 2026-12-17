@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, LocateFixed, Map as MapIcon, BarChart3, Users, Loader2, RotateCcw, Search, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { searchAddresses } from '../services/apiClient.js';
-import { fetchNearbyCompetitors, findSectorById } from '../services/entreprisesApi.js';
+import { fetchNearbyCompetitors, findSectorById, getNafLabel } from '../services/entreprisesApi.js';
 import SectorAutocomplete from './SectorAutocomplete.jsx';
 import { formatDistance, formatDensity } from '../utils/geo.js';
 import CarteConcurrence from './CarteConcurrence.jsx';
@@ -84,54 +84,54 @@ export default function ExplorerApp() {
     const timer = setTimeout(async () => {
       setIsLoading(true);
       try {
-          // Charger les 4 premières pages (jusqu'à 100 établissements) en parallèle
-          const first = await fetchNearbyCompetitors({
-            lat: targetCoords[0],
-            lng: targetCoords[1],
-            radiusMeters: radius,
-            sectorId,
-            page: 1,
-            signal: controller.signal,
-          });
+        // Charger les 5 premières pages (jusqu'à 100 établissements) en parallèle
+        const first = await fetchNearbyCompetitors({
+          lat: targetCoords[0],
+          lng: targetCoords[1],
+          radiusMeters: radius,
+          sectorId,
+          page: 1,
+          signal: controller.signal,
+        });
 
-          let allPlaces = [...first.places];
-          let loadedPage = 1;
-          const maxInitialPages = Math.min(4, first.totalPages || 1);
+        let allPlaces = [...first.places];
+        let loadedPage = 1;
+        const maxInitialPages = Math.min(5, first.totalPages || 1);
 
-          if (maxInitialPages > 1) {
-            const extraPromises = [];
-            for (let p = 2; p <= maxInitialPages; p += 1) {
-              extraPromises.push(
-                fetchNearbyCompetitors({
-                  lat: targetCoords[0],
-                  lng: targetCoords[1],
-                  radiusMeters: radius,
-                  sectorId,
-                  page: p,
-                  signal: controller.signal,
-                })
-              );
-            }
-            const extras = await Promise.all(extraPromises);
-            const seen = new Set(allPlaces.map((item) => item.id));
-            extras.forEach((extra) => {
-              extra.places.forEach((item) => {
-                if (!seen.has(item.id)) {
-                  seen.add(item.id);
-                  allPlaces.push(item);
-                }
-              });
-            });
-            allPlaces.sort((a, b) => (a.distance ?? 999999) - (b.distance ?? 999999));
-            loadedPage = maxInitialPages;
+        if (maxInitialPages > 1) {
+          const extraPromises = [];
+          for (let p = 2; p <= maxInitialPages; p += 1) {
+            extraPromises.push(
+              fetchNearbyCompetitors({
+                lat: targetCoords[0],
+                lng: targetCoords[1],
+                radiusMeters: radius,
+                sectorId,
+                page: p,
+                signal: controller.signal,
+              })
+            );
           }
+          const extras = await Promise.all(extraPromises);
+          const seen = new Set(allPlaces.map((item) => item.id));
+          extras.forEach((extra) => {
+            extra.places.forEach((item) => {
+              if (!seen.has(item.id)) {
+                seen.add(item.id);
+                allPlaces.push(item);
+              }
+            });
+          });
+          allPlaces.sort((a, b) => (a.distance ?? 999999) - (b.distance ?? 999999));
+          loadedPage = maxInitialPages;
+        }
 
-          setPlaces(allPlaces);
-          setTotalResults(first.totalResults);
-          setPage(loadedPage);
-          setTotalPages(first.totalPages);
-          setApiError(null);
-          setSelectedId(null);
+        setPlaces(allPlaces);
+        setTotalResults(first.totalResults);
+        setPage(loadedPage);
+        setTotalPages(first.totalPages);
+        setApiError(null);
+        setSelectedId(null);
       } catch (err) {
         if (err?.name !== 'CanceledError' && err?.name !== 'AbortError') {
           // On vide la liste : mieux vaut aucun résultat qu'un résultat inventé ou périmé.
@@ -331,8 +331,10 @@ export default function ExplorerApp() {
               <span className="donnee__valeur">{place.siret}</span>
             </div>
             <div>
-              <span className="donnee__label">NAF</span>
-              <span className="donnee__valeur">{place.category}</span>
+              <span className="donnee__label">Activité</span>
+              <span className="donnee__valeur" title={place.category}>
+                {getNafLabel(place.category)}
+              </span>
             </div>
             <div>
               <span className="donnee__label">Effectif</span>
@@ -565,110 +567,110 @@ export default function ExplorerApp() {
                   <ClosuresCard zone={zone} onRetry={zone.retry} initialVisible={6} />
                 </div>
               ) : (
-              <>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={filterText}
-                  onChange={(e) => setFilterText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && filterText.trim().length >= 2) {
-                      e.preventDefault();
-                      setValidationModalOpen(true);
-                    }
-                  }}
-                  placeholder="Rechercher une enseigne (ex: Bioburger) ou SIRET..."
-                  className="champ flex-1"
-                />
-                <button
-                  type="button"
-                  onClick={() => setValidationModalOpen(true)}
-                  disabled={filterText.trim().length < 2}
-                  className="btn brand-modal__submit"
-                  style={{ height: 32 }}
-                  title="Ouvrir la modale de validation (Brave + Hunter Logo + Selenium)"
-                >
-                  <ShieldCheck size={14} />
-                  Vérifier
-                </button>
-                {isLoading && (
-                  <span className="chargement">
-                    <Loader2 size={14} className="animate-spin" />
-                    Chargement...
-                  </span>
-                )}
-              </div>
-
-              {validatedBrand && (
-                <div className="validated-brand" role="status">
-                  {validatedBrand.logoUrl && (
-                    <img
-                      src={validatedBrand.logoUrl}
-                      alt=""
-                      className="validated-brand__logo"
+                <>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={filterText}
+                      onChange={(e) => setFilterText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && filterText.trim().length >= 2) {
+                          e.preventDefault();
+                          setValidationModalOpen(true);
+                        }
+                      }}
+                      placeholder="Rechercher une enseigne (ex: Bioburger) ou SIRET..."
+                      className="champ flex-1"
                     />
-                  )}
-                  <span className="validated-brand__info">
-                    <strong>Validée :</strong>{' '}
-                    {validatedBrand.data?.nom_entreprise || validatedBrand.query}
-                    {validatedBrand.data?.siret ? ` • SIRET ${validatedBrand.data.siret}` : ''}
-                  </span>
-                  {(validatedBrand.data?.siren || validatedBrand.data?.siret) && (
-                    <a
-                      href={`/concurrent?siren=${encodeURIComponent(
-                        validatedBrand.data.siren || validatedBrand.data.siret.slice(0, 9)
-                      )}&siret=${encodeURIComponent(validatedBrand.data.siret || '')}`}
-                      className="lien-fiche"
-                      style={{ flex: 'none' }}
+                    <button
+                      type="button"
+                      onClick={() => setValidationModalOpen(true)}
+                      disabled={filterText.trim().length < 2}
+                      className="btn brand-modal__submit"
+                      style={{ height: 32 }}
+                      title="Ouvrir la modale de validation (Brave + Hunter Logo + Selenium)"
                     >
-                      Fiche →
-                    </a>
+                      <ShieldCheck size={14} />
+                      Vérifier
+                    </button>
+                    {isLoading && (
+                      <span className="chargement">
+                        <Loader2 size={14} className="animate-spin" />
+                        Chargement...
+                      </span>
+                    )}
+                  </div>
+
+                  {validatedBrand && (
+                    <div className="validated-brand" role="status">
+                      {validatedBrand.logoUrl && (
+                        <img
+                          src={validatedBrand.logoUrl}
+                          alt=""
+                          className="validated-brand__logo"
+                        />
+                      )}
+                      <span className="validated-brand__info">
+                        <strong>Validée :</strong>{' '}
+                        {validatedBrand.data?.nom_entreprise || validatedBrand.query}
+                        {validatedBrand.data?.siret ? ` • SIRET ${validatedBrand.data.siret}` : ''}
+                      </span>
+                      {(validatedBrand.data?.siren || validatedBrand.data?.siret) && (
+                        <a
+                          href={`/concurrent?siren=${encodeURIComponent(
+                            validatedBrand.data.siren || validatedBrand.data.siret.slice(0, 9)
+                          )}&siret=${encodeURIComponent(validatedBrand.data.siret || '')}`}
+                          className="lien-fiche"
+                          style={{ flex: 'none' }}
+                        >
+                          Fiche →
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn--icone"
+                        style={{ width: 24, height: 24 }}
+                        onClick={() => setValidatedBrand(null)}
+                        aria-label="Masquer la confirmation"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn--icone"
-                    style={{ width: 24, height: 24 }}
-                    onClick={() => setValidatedBrand(null)}
-                    aria-label="Masquer la confirmation"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              )}
 
-              <div className="compteur">
-                <span>
-                  <strong>
-                    {filteredPlaces.length}
-                  </strong>{' '}
-                  affiché(s) sur{' '}
-                  <strong>
-                    {totalResults}
-                  </strong>{' '}
-                  dans l'API
-                </span>
-                {page < totalPages && (
-                  <button
-                    type="button"
-                    onClick={handleLoadMore}
-                    disabled={isLoadingMore}
-                    className="btn btn--secondaire"
-                  >
-                    {isLoadingMore ? 'Chargement...' : 'Charger +25'}
-                  </button>
-                )}
-              </div>
+                  <div className="compteur">
+                    <span>
+                      <strong>
+                        {filteredPlaces.length}
+                      </strong>{' '}
+                      affiché(s) sur{' '}
+                      <strong>
+                        {totalResults}
+                      </strong>{' '}
+                      dans l'API
+                    </span>
+                    {page < totalPages && (
+                      <button
+                        type="button"
+                        onClick={handleLoadMore}
+                        disabled={isLoadingMore}
+                        className="btn btn--secondaire"
+                      >
+                        {isLoadingMore ? 'Chargement...' : 'Charger +25'}
+                      </button>
+                    )}
+                  </div>
 
-              <div className="flex-1 overflow-y-auto flex flex-col gap-1.5 pr-1">
-                {renderCompetitorCards()}
-              </div>
-              </>
+                  <div className="flex-1 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                    {renderCompetitorCards()}
+                  </div>
+                </>
               )}
             </aside>
 
             <section className="col-span-7 min-h-0 h-full flex flex-col overflow-hidden">
               <CarteConcurrence
-                places={filteredPlaces}
+                places={places}
                 targetCoords={targetCoords}
                 radius={radius}
                 selectedId={selectedId}
@@ -684,7 +686,7 @@ export default function ExplorerApp() {
             {mobileTab === 'map' && (
               <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
                 <CarteConcurrence
-                  places={filteredPlaces}
+                  places={places}
                   targetCoords={targetCoords}
                   radius={radius}
                   selectedId={selectedId}

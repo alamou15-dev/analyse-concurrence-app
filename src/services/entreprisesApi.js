@@ -15,6 +15,16 @@ export const SECTORS = [
 
 export const ALL_SECTORS = [...SECTORS, ...NAF_SECTORS];
 
+const NAF_LABELS_BY_CODE = new Map(
+  NAF_SECTORS.map((s) => [s.naf.toUpperCase(), s.name])
+);
+
+export function getNafLabel(code) {
+  if (!code) return 'Non renseigné';
+  const normalized = String(code).trim().toUpperCase();
+  return NAF_LABELS_BY_CODE.get(normalized) || code;
+}
+
 export function findSectorById(sectorId) {
   return ALL_SECTORS.find((s) => s.id === sectorId) || SECTORS[0];
 }
@@ -319,5 +329,161 @@ export async function fetchCompanyDetails({ siren, siret, signal }) {
     latestFinance,
     labels,
     tva: Array.isArray(item.tva) ? item.tva[0] : null,
+  };
+}
+
+function normalizeForMatch(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function scoreOsmMatch(inseePlace, osmPlace, distanceMeters) {
+  let score = Math.max(0, 100 - distanceMeters);
+  const inseeAddr = normalizeForMatch(inseePlace.address);
+  const osmAddr = normalizeForMatch(osmPlace.address);
+  if (osmAddr && inseeAddr) {
+    const numMatch = osmAddr.match(/^\d+/);
+    if (numMatch && inseeAddr.includes(numMatch[0])) score += 30;
+    const words = osmAddr.split(' ').filter((w) => w.length >= 4);
+    if (words.some((w) => inseeAddr.includes(w))) score += 25;
+  }
+  const inseeName = normalizeForMatch(inseePlace.name);
+  const osmName = normalizeForMatch(osmPlace.osmName);
+  if (osmName && inseeName && (inseeName.includes(osmName) || osmName.includes(inseeName))) {
+    score += 40;
+  }
+  return score;
+}
+
+/**
+ * Associe chaque établissement INSEE au POI OpenStreetMap le plus pertinent
+ * selon la proximité GPS, l'adresse et le nom d'enseigne.
+ */
+export function matchOsmWithInsee(
+  inseePlaces = [],
+  osmPlaces = [],
+  { maxDistanceMeters = 80 } = {}
+) {
+  return inseePlaces.map((place) => {
+    let bestMatch = null;
+    let bestScore = -1;
+
+    if (typeof place.lat === 'number' && typeof place.lng === 'number') {
+      for (const osm of osmPlaces) {
+        if (typeof osm.lat !== 'number' || typeof osm.lng !== 'number') continue;
+        const dist = calculateHaversineDistance(place.lat, place.lng, osm.lat, osm.lng);
+        if (dist > maxDistanceMeters) continue;
+        const score = scoreOsmMatch(place, osm, dist);
+        if (score > bestScore) {
+          bestScore = score;
+          bestMatch = { ...osm, matchDistanceMeters: Math.round(dist) };
+        }
+      }
+    }
+
+    return {
+      ...place,
+      nafLabel: getNafLabel(place.category),
+      osm: bestMatch,
+    };
+  });
+}
+
+/**
+ * Récupère les commerces OpenStreetMap (Overpass API) autour d'un point GPS.
+ */
+export async function fetchOsmPlacesAround({ lat, lng, radiusMeters = 500, signal }) {
+  const query = `[out:json][timeout:10];(node["name"]["amenity"](around:${radiusMeters},${lat},${lng});node["name"]["shop"](around:${radiusMeters},${lat},${lng});way["name"]["amenity"](around:${radiusMeters},${lat},${lng});way["name"]["shop"](around:${radiusMeters},${lat},${lng}););out center tags;`;
+  const res = await axios.post(
+    'https://overpass-api.de/api/interpreter',
+    `data=${encodeURIComponent(query)}`,
+    {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      timeout: 12000,
+      signal,
+    }
+  );
+
+  const elements = Array.isArray(res.data?.elements) ? res.data.elements : [];
+  return elements
+    .map((el) => {
+      const tags = el.tags || {};
+      const elLat = el.lat ?? el.center?.lat;
+      const elLng = el.lon ?? el.center?.lon;
+      if (typeof elLat !== 'number' || typeof elLng !== 'number') return null;
+      const address = [tags['addr:housenumber'], tags['addr:street'], tags['addr:postcode'], tags['addr:city']]
+        .filter(Boolean)
+        .join(' ');
+      return {
+        osmId: `${el.type}/${el.id}`,
+        osmName: tags.name || '',
+        osmCategory: tags.amenity || tags.shop || '',
+        address,
+        lat: elLat,
+        lng: elLng,
+        osmWebsite: tags.website || tags['contact:website'] || null,
+        osmPhone: tags.phone || tags['contact:phone'] || null,
+        osmOpeningHours: tags.opening_hours || null,
+      };
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Relie depuis une adresse (ou des coordonnées GPS) les données terrain OpenStreetMap
+ * et les données légales officielles INSEE / Recherche d'entreprises.
+ */
+export async function relierAdresseOsmEtInsee({
+  adresse = '',
+  lat,
+  lng,
+  radiusMeters = 500,
+  sectorId = 'restauration',
+  signal,
+} = {}) {
+  let targetLat = lat;
+  let targetLng = lng;
+  let resolvedLabel = adresse;
+
+  if ((typeof targetLat !== 'number' || typeof targetLng !== 'number') && adresse.trim()) {
+    const geoRes = await axios.get('https://data.geopf.fr/geocodage/search', {
+      params: { q: adresse.trim(), limit: 1 },
+      signal,
+    });
+    const feature = geoRes.data?.features?.[0];
+    if (!feature?.geometry?.coordinates) {
+      throw new Error(`Adresse introuvable : "${adresse}"`);
+    }
+    targetLng = feature.geometry.coordinates[0];
+    targetLat = feature.geometry.coordinates[1];
+    resolvedLabel = feature.properties?.label || adresse;
+  }
+
+  if (typeof targetLat !== 'number' || typeof targetLng !== 'number') {
+    throw new Error('Veuillez fournir une adresse ou des coordonnées GPS valides.');
+  }
+
+  const [inseeRes, osmPlaces] = await Promise.all([
+    fetchNearbyCompetitors({
+      lat: targetLat,
+      lng: targetLng,
+      radiusMeters,
+      sectorId,
+      page: 1,
+      signal,
+    }),
+    fetchOsmPlacesAround({ lat: targetLat, lng: targetLng, radiusMeters, signal }).catch(() => []),
+  ]);
+
+  return {
+    coords: { lat: targetLat, lng: targetLng, label: resolvedLabel },
+    places: matchOsmWithInsee(inseeRes.places, osmPlaces),
+    osmCount: osmPlaces.length,
+    inseeCount: inseeRes.places.length,
   };
 }

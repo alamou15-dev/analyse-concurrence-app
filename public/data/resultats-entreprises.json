@@ -354,42 +354,12 @@
   },
   "798233011": {
     "enseigne": "BASIC FIT",
-    "siteWeb": "https://www.yelp.com/search?find_desc=Basic+Fit&find_loc=Los+Angeles%2C+CA",
-    "urlFacebook": "https://www.facebook.com/fb-answers/basic-fit-tarieven/",
+    "siteWeb": "https://m.yelp.com/biz/the-b-a-s-i-c-s-training-studio-houston",
+    "urlFacebook": null,
     "urlInstagram": null,
-    "updatedAt": "2026-12-15T11:25:31.022Z",
-    "facebookPosts": [
-      {
-        "id": "fb-1797333931021",
-        "url": "https://www.facebook.com/fb-answers/basic-fit-tarieven/",
-        "caption": "",
-        "likesCount": 0,
-        "commentsCount": 0,
-        "sharesCount": 0,
-        "displayUrl": null,
-        "images": [],
-        "timestamp": null,
-        "ownerUsername": "BASIC FIT",
-        "ownerFullName": "BASIC FIT",
-        "ownerProfilePicUrl": null,
-        "latestComments": []
-      }
-    ],
-    "latestFacebookPost": {
-      "id": "fb-1797333931021",
-      "url": "https://www.facebook.com/fb-answers/basic-fit-tarieven/",
-      "caption": "",
-      "likesCount": 0,
-      "commentsCount": 0,
-      "sharesCount": 0,
-      "displayUrl": null,
-      "images": [],
-      "timestamp": null,
-      "ownerUsername": "BASIC FIT",
-      "ownerFullName": "BASIC FIT",
-      "ownerProfilePicUrl": null,
-      "latestComments": []
-    },
+    "updatedAt": "2026-12-16T12:23:25.459Z",
+    "facebookPosts": [],
+    "latestFacebookPost": null,
     "latestInstagramPost": null
   },
   "803643006": {

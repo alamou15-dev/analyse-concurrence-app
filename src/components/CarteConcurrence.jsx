@@ -36,6 +36,13 @@ const TILE_LAYERS = {
     subdomains: 'abc',
     darkFilter: true,
   },
+  test: {
+    label: 'Test',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'HAHAHAHA',
+    subdomains: 'abc',
+    darkFilter: false,
+  },
 };
 
 // Niveau de menace -> suffixe de classe (couleurs dans src/styles : --danger / --warning / --success)
